@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fototeca</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📸</text></svg>">
+<style>
+  :root{
+    --fundo:#111318; --painel:#1a1d24; --painel2:#22262f; --borda:#2e333f;
+    --texto:#f2f4f8; --muted:#9aa3b2; --azul:#4da3ff; --verde:#35c759;
+    --rosa:#ff5c7a; --amarelo:#ffb340; --raio:16px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"Segoe UI",system-ui,sans-serif;background:var(--fundo);color:var(--texto);font-size:16px}
+  .app{display:grid;grid-template-columns:248px 1fr;min-height:100vh}
+  aside{background:var(--painel);border-right:1px solid var(--borda);padding:20px 14px;display:flex;flex-direction:column;gap:4px}
+  .logo{font-size:24px;font-weight:800;padding:2px 10px 4px}
+  .logo-sub{color:var(--muted);font-size:12.5px;padding:0 10px 18px}
+  .menu-titulo{color:var(--muted);font-size:11.5px;font-weight:700;letter-spacing:.12em;padding:16px 10px 6px}
+  .menu button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;color:var(--texto);
+    font-size:15.5px;padding:10px;border-radius:10px;cursor:pointer}
+  .menu button:hover{background:var(--painel2)}
+  .menu button.ativo{background:#26324a;color:#fff;font-weight:700}
+  .menu .selo{margin-left:auto;background:var(--rosa);color:#fff;font-size:11.5px;font-weight:800;border-radius:99px;padding:1px 8px}
+  .rodape-menu{margin-top:auto;color:var(--muted);font-size:12.5px;line-height:1.5;padding:12px 10px 0;border-top:1px solid var(--borda)}
+  main{padding:26px 34px 40px;max-width:1280px;width:100%;margin:0 auto}
+  .topo{display:flex;align-items:center;gap:16px;margin-bottom:22px}
+  .busca{flex:1;display:flex;align-items:center;gap:10px;background:var(--painel2);border:1px solid var(--borda);border-radius:99px;padding:11px 18px}
+  .busca input{flex:1;background:none;border:0;outline:0;color:var(--texto);font-size:16px}
+  .busca input::placeholder{color:var(--muted)}
+  h1{font-size:30px;margin-bottom:4px}
+  .sub{color:var(--muted);margin-bottom:22px;line-height:1.5}
+  .tela{display:none}.tela.ativa{display:block}
+  .cartoes{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:26px}
+  .cartao{background:var(--painel);border:1px solid var(--borda);border-radius:var(--raio);padding:18px;cursor:pointer}
+  .cartao:hover{border-color:var(--azul)}
+  .cartao .num{font-size:27px;font-weight:800}
+  .cartao .rot{color:var(--muted);font-size:13.5px;margin-top:3px;line-height:1.4}
+  .cartao .icone{font-size:22px;margin-bottom:8px}
+  h2{font-size:20px;margin:8px 0 14px}
+  .pessoas{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:20px 14px}
+  .pessoa{text-align:center;cursor:pointer;border-radius:16px;padding:6px 2px}
+  .pessoa.selecionada{outline:3px solid var(--azul);outline-offset:2px}
+  .rosto{width:104px;height:104px;border-radius:50%;margin:0 auto 8px;object-fit:cover;display:block;background:var(--painel2)}
+  .pessoa .nome{font-weight:700}
+  .pessoa .qtd{color:var(--muted);font-size:13px}
+  .pessoa .nomear{color:var(--azul);font-size:13.5px;font-weight:600}
+  .mes{color:var(--muted);font-weight:700;margin:20px 0 10px}
+  .grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:8px}
+  .foto{aspect-ratio:4/3;border-radius:10px;position:relative;overflow:hidden;background:var(--painel2)}
+  .foto img{width:100%;height:100%;object-fit:cover;display:block}
+  .foto span{position:absolute;left:8px;bottom:6px;font-size:11.5px;font-weight:700;color:rgba(255,255,255,.92);text-shadow:0 1px 4px rgba(0,0,0,.6)}
+  .btn{background:var(--azul);color:#fff;border:0;border-radius:12px;padding:12px 20px;font-size:15.5px;font-weight:800;cursor:pointer}
+  .btn.sec{background:var(--painel2);color:var(--texto);border:1px solid var(--borda)}
+  .btn:disabled{opacity:.5;cursor:wait}
+  .campo{background:var(--painel2);border:1px solid var(--borda);border-radius:12px;color:var(--texto);
+    font-size:15.5px;padding:12px 14px;outline:0}
+  .campo:focus{border-color:var(--azul)}
+  .linha{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .aviso{background:var(--painel);border:1px solid var(--borda);border-left:4px solid var(--amarelo);
+    border-radius:12px;padding:14px 16px;color:var(--muted);line-height:1.55;margin:16px 0}
+  .aviso b{color:var(--texto)}
+  .resultado{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:18px 0}
+  .grupo{background:var(--painel);border:1px solid var(--borda);border-radius:var(--raio);padding:14px 16px;margin-bottom:10px}
+  .grupo .cab{display:flex;justify-content:space-between;font-weight:700;margin-bottom:6px}
+  .grupo .libera{color:var(--verde)}
+  .grupo li{color:var(--muted);font-size:13.5px;list-style:none;padding:2px 0;word-break:break-all}
+  .tinder-topo{display:flex;justify-content:space-between;align-items:baseline}
+  .barra{height:8px;background:var(--painel2);border-radius:99px;overflow:hidden;margin:12px 0 20px}
+  .barra div{height:100%;background:var(--rosa);border-radius:99px;transition:width .25s}
+  .barra.azul div{background:var(--azul)}
+  .dupla{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .candidata{background:var(--painel);border:1px solid var(--borda);border-radius:var(--raio);overflow:hidden}
+  .candidata .img{height:340px;position:relative;background-size:cover;background-position:center}
+  .candidata .img img{width:100%;height:100%;object-fit:cover;display:block}
+  .etiqueta{position:absolute;top:12px;left:12px;background:rgba(0,0,0,.6);color:#fff;font-size:12.5px;font-weight:800;
+    padding:4px 10px;border-radius:99px}
+  .letra{position:absolute;bottom:8px;left:0;right:0;text-align:center;font-size:40px;font-weight:800;color:rgba(255,255,255,.95);
+    text-shadow:0 2px 10px rgba(0,0,0,.55)}
+  .candidata .info{padding:14px 16px}
+  .candidata .info b{font-size:16.5px}
+  .candidata .info div{color:var(--muted);font-size:13.5px;line-height:1.5;word-break:break-all}
+  .acoes{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-top:18px}
+  .acoes button{border-radius:14px;padding:16px;font-size:17px;font-weight:800;cursor:pointer;border:1px solid var(--borda)}
+  .fica{background:var(--verde);color:#06280f;border-color:var(--verde)}
+  .duas{background:var(--painel2);color:var(--texto)}
+  .tinder-rodape{display:flex;justify-content:space-between;align-items:center;margin-top:16px;color:var(--muted)}
+  .fim{text-align:center;padding:60px 20px}
+  .fim .grande{font-size:26px;font-weight:800;margin-bottom:8px}
+  @media (max-width:900px){
+    .app{grid-template-columns:1fr} aside{flex-direction:row;flex-wrap:wrap;align-items:center}
+    .cartoes,.resultado{grid-template-columns:1fr 1fr} .dupla{grid-template-columns:1fr}
+    main{padding:18px}
+  }
+  #assistente{position:fixed;inset:0;background:rgba(5,8,14,.82);display:none;align-items:center;justify-content:center;z-index:50}
+  #assistente .caixa{background:var(--painel);border:1px solid var(--borda);border-radius:20px;padding:32px;max-width:620px;width:92%}
+  #assistente h1{font-size:28px;margin-bottom:8px}
+  #assistente .passo{margin:22px 0}
+  #assistente label{display:block;font-weight:700;margin-bottom:8px}
+</style>
+</head>
+<body>
+<div id="assistente"><div class="caixa">
+  <h1>Bem-vinda à Fototeca 📸</h1>
+  <p class="sub">Suas fotos ficam no seu PC, nada sai daqui. Só preciso saber duas pastas — você escolhe as duas.</p>
+  <div class="passo">
+    <label>1. Onde ficam suas fotos?</label>
+    <div class="linha"><input class="campo" id="assist-fotos" placeholder="Ex.: G:\FOTOS - TODAS NUM LUGAR SO" style="flex:1">
+    <button class="btn sec" data-escolher="assist-fotos">📁 Escolher</button></div>
+  </div>
+  <div class="passo">
+    <label>2. Para onde vão as duplicadas perdedoras?</label>
+    <div class="linha"><input class="campo" id="assist-duplicadas" placeholder="Ex.: G:\FOTOTECA - DUPLICADAS" style="flex:1">
+    <button class="btn sec" data-escolher="assist-duplicadas">📁 Escolher</button></div>
+    <p style="color:var(--muted);margin-top:8px">Sugestão: uma pasta chamada <b>FOTOTECA - DUPLICADAS</b>, no disco que você tiver — G:, C:, onde couber. Nada é apagado sem a sua revisão final.</p>
+  </div>
+  <button class="btn" id="assist-comecar" style="width:100%;padding:14px">Começar a varredura</button>
+  <p id="assist-erro" style="color:var(--rosa);margin-top:10px"></p>
+</div></div>
+<div class="app">
+  <aside>
+    <div>
+      <div class="logo">Fototeca</div>
+      <div class="logo-sub">Suas fotos, no seu PC. Nada sai daqui.</div>
+    </div>
+    <nav class="menu" id="menu">
+      <div class="menu-titulo">FOTOTECA</div>
+      <button data-tela="inicio" class="ativo">🏠 Início</button>
+      <button data-tela="varredura">🧹 Varredura</button>
+      <button data-tela="pessoas">👥 Pessoas</button>
+      <button data-tela="biblioteca">🖼️ Biblioteca</button>
+      <button data-tela="buscar">🔎 Buscar por idade</button>
+      <button data-tela="porfoto">🤳 Achar por foto</button>
+      <button data-tela="pets">🐾 Pets</button>
+      <button data-tela="linha">🕰️ Linha do tempo</button>
+      <div class="menu-titulo">ORGANIZAR</div>
+      <button data-tela="tinder">💘 Duplicadas <span class="selo" id="selo-tinder" style="display:none">0</span></button>
+      <button data-tela="quarentena">📦 Quarentena</button>
+    </nav>
+    <div class="rodape-menu">
+      <button class="btn" id="btn-atualizar" style="width:100%;margin-bottom:10px">🔄 Atualizar</button>
+      <div id="atualizar-status">Versão 1.0.0<br>
+      Varredura somente leitura: nada é movido nem apagado sem a sua decisão.</div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="topo">
+      <label class="busca">🔎
+        <input id="busca-topo" placeholder="Buscar por nome da foto, pasta ou pessoa… (Enter)">
+      </label>
+    </div>
+
+    <!-- INÍCIO -->
+    <section class="tela ativa" id="tela-inicio">
+      <h1>Olá! 👋</h1>
+      <p class="sub" id="inicio-sub">Suas fotos num lugar só — e as Duplicadas pra decidir sem pressa.</p>
+      <div class="cartoes">
+        <div class="cartao" data-ir="biblioteca"><div class="icone">🖼️</div><div class="num" id="inicio-total">—</div><div class="rot" id="inicio-total-rot">fotos e vídeos no índice</div></div>
+        <div class="cartao" data-ir="pessoas"><div class="icone">👥</div><div class="num" id="inicio-pessoas">—</div><div class="rot" id="inicio-pessoas-rot">pessoas encontradas</div></div>
+        <div class="cartao" data-ir="tinder"><div class="icone">💘</div><div class="num" id="cartao-fila">—</div><div class="rot">grupos parecidos esperando decisão</div></div>
+        <div class="cartao" data-ir="quarentena"><div class="icone">📦</div><div class="num" id="inicio-quarentena">—</div><div class="rot">arquivos na quarentena, reversíveis</div></div>
+      </div>
+      <h2>Ordem do trabalho</h2>
+      <div class="cartoes" style="grid-template-columns:repeat(3,1fr)">
+        <div class="cartao" data-ir="varredura"><div class="icone">1️⃣</div><div class="num" style="font-size:20px">Varredura</div><div class="rot">Acha todas as fotos e vídeos e monta o índice, sem mexer em nada</div></div>
+        <div class="cartao" data-ir="pessoas"><div class="icone">2️⃣</div><div class="num" style="font-size:20px">Rostos</div><div class="rot">Detecta e agrupa todos os rostinhos por pessoa</div></div>
+        <div class="cartao" data-ir="tinder"><div class="icone">3️⃣</div><div class="num" style="font-size:20px">Organizar</div><div class="rot">Nomear, juntar fases, Duplicadas e buscar por idade</div></div>
+      </div>
+      <h2>Jeitos de achar uma foto</h2>
+      <div class="cartoes" style="grid-template-columns:repeat(3,1fr)">
+        <div class="cartao" data-ir="buscar"><div class="icone">👶</div><div class="num" style="font-size:20px">Por idade</div><div class="rot">Pessoa + meses, cruzando rostinho e data da foto</div></div>
+        <div class="cartao" data-ir="porfoto"><div class="icone">🤳</div><div class="num" style="font-size:20px">Por foto</div><div class="rot">Mostra uma foto e acha todas daquela pessoa</div></div>
+        <div class="cartao" data-ir="biblioteca"><div class="icone">📅</div><div class="num" style="font-size:20px">Por mês e ano</div><div class="rot">A linha do tempo da família, sem caçar pasta</div></div>
+      </div>
+      <h2>Últimas fotos</h2>
+      <div class="grade" id="grade-inicio"></div>
+    </section>
+
+    <!-- RESULTADOS DA BUSCA -->
+    <section class="tela" id="tela-resultados">
+      <h1>Busca</h1>
+      <p class="sub" id="resultados-sub"></p>
+      <div class="grade" id="grade-resultados"></div>
+    </section>
+
+    <!-- PESSOAS -->
+    <section class="tela" id="tela-pessoas">
+      <h1>Pessoas</h1>
+      <p class="sub" id="pessoas-sub">Carregando…</p>
+      <div class="linha" style="margin-bottom:18px">
+        <button class="btn sec" id="juntar-fases">🧩 Juntar fases da mesma pessoa</button>
+        <span id="juntar-status" style="color:var(--muted)">A mesma pessoa em fases diferentes pode virar dois rostinhos — junta os dois e vira uma só.</span>
+      </div>
+      <div class="pessoas" id="grade-pessoas"></div>
+    </section>
+
+    <!-- DETALHE DA PESSOA -->
+    <section class="tela" id="tela-pessoa">
+      <button class="btn sec" id="pessoa-voltar" style="margin-bottom:16px">← Pessoas</button>
+      <div class="linha" style="align-items:flex-start">
+        <img class="rosto" id="pessoa-capa" alt="" style="margin:0">
+        <div style="flex:1;min-width:280px">
+          <h1 id="pessoa-titulo">Pessoa</h1>
+          <p class="sub" id="pessoa-sub" style="margin-bottom:12px"></p>
+          <div class="linha">
+            <input class="campo" id="pessoa-nome" placeholder="Nome da pessoa" style="width:220px">
+            <span style="color:var(--muted)">nascimento:</span>
+            <input class="campo" id="pessoa-nascimento" type="date">
+            <button class="btn" id="pessoa-salvar">Salvar</button>
+          </div>
+          <div class="linha" style="margin-top:12px">
+            <button class="btn sec" id="pessoa-pet">🐾 É um pet</button>
+            <button class="btn sec" id="pessoa-ignorar">🚫 Não é pessoa</button>
+            <span id="pessoa-status" style="color:var(--muted)"></span>
+          </div>
+        </div>
+      </div>
+      <h2 style="margin-top:24px">Fotos</h2>
+      <div class="grade" id="grade-pessoa"></div>
+    </section>
+
+    <!-- PETS -->
+    <section class="tela" id="tela-pets">
+      <h1>Pets</h1>
+      <p class="sub">Quem você marcou como pet sai de Pessoas e mora aqui. Clica para ver as fotos e dar nome.</p>
+      <div class="pessoas" id="grade-pets"></div>
+    </section>
+
+    <!-- LINHA DO TEMPO -->
+    <section class="tela" id="tela-linha">
+      <h1>Linha do tempo</h1>
+      <p class="sub">As fotos de uma pessoa, ano a ano.</p>
+      <div class="linha" style="margin-bottom:8px">
+        <select class="campo" id="linha-pessoa" style="min-width:240px"></select>
+      </div>
+      <div id="linha-conteudo"></div>
+    </section>
+
+    <!-- BIBLIOTECA -->
+    <section class="tela" id="tela-biblioteca">
+      <h1>Biblioteca</h1>
+      <p class="sub">Tudo que a varredura achou, por mês. Foto sem data certa entra pelo mês do arquivo, marcada.</p>
+      <div id="grade-biblioteca"></div>
+    </section>
+
+    <!-- BUSCAR POR IDADE -->
+    <section class="tela" id="tela-buscar">
+      <h1>Buscar por idade</h1>
+      <p class="sub">Escolhe a pessoa e a idade em meses — o programa cruza o rostinho com a data da foto.</p>
+      <div class="linha">
+        <select class="campo" id="idade-pessoa" style="min-width:220px"></select>
+        <input class="campo" id="idade-meses" type="number" value="5" min="0" style="width:110px" aria-label="Meses">
+        <span style="color:var(--muted)">meses</span>
+        <button class="btn" id="idade-buscar">Buscar</button>
+      </div>
+      <div class="aviso" id="idade-resultado">
+        A data de nascimento fica cadastrada na pessoa (em Pessoas, clica no rostinho).
+        Foto sem data confiável aparece separada, em “sem data certa” — nunca some,
+        nunca entra na idade errada.
+      </div>
+      <div class="grade" id="idade-grade"></div>
+      <h2 id="idade-semdata-titulo" style="display:none;margin-top:24px">Sem data certa</h2>
+      <div class="grade" id="idade-semdata"></div>
+    </section>
+
+    <!-- ACHAR POR FOTO -->
+    <section class="tela" id="tela-porfoto">
+      <h1>Achar por foto</h1>
+      <p class="sub">Você mostra uma foto da pessoa e o programa encontra todas as fotos em que ela aparece — mesmo sem nome cadastrado.</p>
+      <div class="dupla" style="grid-template-columns:1fr 2fr">
+        <div class="candidata">
+          <div class="img" id="porfoto-preview" style="height:280px;background:var(--painel2)">
+            <div class="letra" style="font-size:64px">🤳</div>
+          </div>
+          <div class="info"><b>Foto de referência</b>
+            <div>Uma selfie ou foto nítida do rosto funciona melhor. A foto é lida aqui no seu PC e não é guardada.</div>
+            <div style="margin-top:12px" class="linha">
+              <label class="btn" style="cursor:pointer">Escolher foto
+                <input type="file" id="porfoto-arquivo" accept="image/*" hidden>
+              </label>
+            </div>
+          </div>
+        </div>
+        <div>
+          <h2 id="porfoto-titulo">Como vai funcionar</h2>
+          <div class="aviso" id="porfoto-aviso">O programa lê o rostinho da foto de referência <b>aqui no seu PC</b>,
+            compara com todos os rostos já indexados e mostra as fotos encontradas, da mais parecida para a menos.
+            Nada é enviado para a internet.</div>
+          <div class="grade" id="porfoto-grade"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VARREDURA -->
+    <section class="tela" id="tela-varredura">
+      <h1>Varredura</h1>
+      <p class="sub">Primeiro momento do programa: varrer tudo e achar todos os rostos. Organizar vem depois. A pasta OMINIRA fica fora, sempre; nada é movido nem apagado na varredura.</p>
+      <div class="grupo" style="margin-bottom:18px">
+        <div class="cab"><span>Etapas</span><span id="rostos-status-txt" style="color:var(--muted)"></span></div>
+        <ul>
+          <li>1. Achar fotos e vídeos e montar o índice (somente leitura)</li>
+          <li>2. Ler data, tamanho e resolução de cada foto</li>
+          <li>3. Detectar todos os rostinhos e agrupar por pessoa</li>
+          <li>4. Só então organizar: nomear, juntar fases, Duplicadas</li>
+        </ul>
+        <div class="barra azul" style="margin:14px 0 10px"><div id="rostos-barra" style="width:0%"></div></div>
+        <div class="linha">
+          <button class="btn sec" id="rostos-iniciar">👥 Procurar rostinhos</button>
+          <button class="btn sec" id="rostos-pausar" style="display:none">⏸️ Pausar</button>
+          <button class="btn sec" id="rostos-retomar" style="display:none">▶️ Retomar</button>
+          <span style="color:var(--muted)">Incremental: foto já processada não é refeita; pode pausar e continuar depois.</span>
+        </div>
+      </div>
+      <div class="linha">
+        <input class="campo" id="varrer-pasta" style="flex:1;min-width:280px"
+               placeholder="Pasta das fotos">
+        <button class="btn sec" id="varrer-escolher">📁 Escolher</button>
+        <button class="btn" id="varrer-btn">Varrer</button>
+      </div>
+      <div id="varrer-saida"></div>
+    </section>
+
+    <!-- DUPLICADAS -->
+    <section class="tela" id="tela-tinder">
+      <div class="tinder-topo">
+        <div><h1>💘 Duplicadas</h1>
+        <p class="sub" style="margin:0" id="tinder-sub">Fotos parecidas: você escolhe a vencedora. Nada é apagado no clique.</p></div>
+        <div id="tinder-progresso" style="color:var(--muted)"></div>
+      </div>
+      <div class="barra"><div id="tinder-barra"></div></div>
+      <div id="tinder-palco"></div>
+      <div class="tinder-rodape">
+        <div class="linha">
+          <button class="btn sec" id="tinder-desfazer">↩ Desfazer</button>
+          <button class="btn" id="tinder-aplicar" disabled>Aplicar decisões</button>
+        </div>
+        <div id="tinder-stats"></div>
+      </div>
+      <div class="aviso"><b>Clicou “Fica a A”, e a B?</b> Ela sai da fila e fica marcada como perdedora.
+        Ao aplicar as decisões, a B é <b>movida para a sua pasta de duplicadas</b>, guardando o caminho de origem
+        para desfazer e devolver ao lugar exato. Nada é apagado no clique: apagar de verdade e liberar o espaço
+        só acontece na revisão final da quarentena, com a sua confirmação.</div>
+    </section>
+
+    <!-- QUARENTENA -->
+    <section class="tela" id="tela-quarentena">
+      <h1>Quarentena</h1>
+      <p class="sub">As perdedoras das Duplicadas são movidas para uma pasta só, chamada <b>FOTOTECA - DUPLICADAS</b>. Lá você apaga tudo de uma vez, quando quiser.</p>
+      <div class="linha" style="margin-bottom:16px">
+        <span style="color:var(--muted)">Pasta das perdedoras:</span>
+        <input class="campo" id="quarentena-pasta" placeholder="Ex.: C:\Users\voce\Pictures\FOTOTECA - DUPLICADAS" style="width:340px">
+        <button class="btn sec" id="quarentena-escolher">📁 Escolher pasta</button>
+        <span style="color:var(--muted)">você escolhe onde fica — no seu PC é o G:, no de outra pessoa pode ser o C:</span>
+      </div>
+      <div class="resultado" style="grid-template-columns:repeat(3,1fr)">
+        <div class="cartao"><div class="num" id="quarentena-qtd">0</div><div class="rot">arquivos esperando na FOTOTECA - DUPLICADAS</div></div>
+        <div class="cartao"><div class="num" id="quarentena-tamanho">0 MB</div><div class="rot">que libera ao apagar tudo</div></div>
+        <div class="cartao"><div class="num">↩</div><div class="rot">antes de apagar, dá para restaurar tudo ao lugar de origem</div></div>
+      </div>
+      <div class="aviso" id="quarentena-info">Nenhuma perdedora esperando. Quando você decidir nas Duplicadas e aplicar,
+        cada perdedora é movida para a sua pasta de duplicadas e aparece aqui.</div>
+      <div class="linha">
+        <button class="btn sec" id="quarentena-restaurar" disabled>↩ Restaurar tudo</button>
+        <button class="btn" id="quarentena-apagar" disabled style="background:var(--rosa);color:#2b060d">🗑️ Apagar tudo de uma vez</button>
+      </div>
+      <div class="aviso">O <b>Apagar tudo</b> apaga só o que o programa moveu para a FOTOTECA - DUPLICADAS e registrou —
+        arquivo que você colocou lá na mão não é tocado. Antes de apagar, ele mostra quantos arquivos e
+        quanto espaço libera, e pede sua confirmação. Depois de apagar, não tem desfazer.</div>
+    </section>
+  </main>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtMB = b => !b ? "0 MB" : b >= 1e9 ? (b/1e9).toFixed(2).replace(".",",")+" GB"
+              : b >= 1e6 ? (b/1e6).toFixed(1).replace(".",",")+" MB"
+              : Math.max(1,Math.round(b/1e3))+" KB";
+const fmtData = d => d ? d.split("-").reverse().join("/") : "sem data certa";
+const MESES = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+const nomeMes = chave => chave==="sem-data" ? "Sem data" :
+  `${MESES[+chave.slice(5,7)-1]} de ${chave.slice(0,4)}`;
+const mini = it => "/api/miniatura?caminho=" + encodeURIComponent(it.caminho);
+const fotoHTML = it => `<div class="foto" title="${esc(it.relativo || it.nome)}">
+  ${it.tipo==="video" ? `<span style="font-size:26px;left:0;right:0;bottom:38%;text-align:center">🎬</span>` :
+    `<img loading="lazy" src="${mini(it)}" alt="">`}
+  <span>${it.data_foto ? fmtData(it.data_foto) : "sem data certa"}</span></div>`;
+const capaURL = p => `/api/rosto?caminho=${encodeURIComponent(p.capa.caminho)}&x=${p.capa.caixa[0]}&y=${p.capa.caixa[1]}&w=${p.capa.caixa[2]}&h=${p.capa.caixa[3]}`;
+
+/* ---------- navegação ---------- */
+function ir(tela){
+  document.querySelectorAll(".tela").forEach(t=>t.classList.toggle("ativa", t.id==="tela-"+tela));
+  document.querySelectorAll("#menu button[data-tela]").forEach(b=>b.classList.toggle("ativo", b.dataset.tela===tela));
+  window.scrollTo(0,0);
+  if(tela==="pessoas") carregarPessoas();
+  if(tela==="pets") carregarPets();
+  if(tela==="biblioteca") carregarBiblioteca();
+  if(tela==="linha") carregarLinha();
+  if(tela==="buscar") carregarSelectIdade();
+  if(tela==="inicio") carregarInicio();
+  if(tela==="quarentena") carregarQuarentena();
+}
+document.querySelectorAll("#menu button[data-tela]").forEach(b=>b.onclick=()=>ir(b.dataset.tela));
+document.querySelectorAll("[data-ir]").forEach(c=>c.onclick=()=>ir(c.dataset.ir));
+$("#busca-topo").addEventListener("keydown", async e=>{
+  if(e.key!=="Enter") return;
+  const q = e.target.value.trim(); if(!q) return;
+  const m = q.match(/^(.+?)\s+(\d+)\s*mes/i);
+  if(m){ await carregarSelectIdade(m[1]); $("#idade-meses").value=m[2]; ir("buscar"); buscarIdade(); return; }
+  const r = await fetch("/api/buscar?q="+encodeURIComponent(q)).then(r=>r.json());
+  $("#resultados-sub").textContent = `${r.total} resultado(s) para “${q}” (nome, pasta ou pessoa nomeada).`;
+  $("#grade-resultados").innerHTML = r.itens.map(fotoHTML).join("") ||
+    `<div class="aviso">Nada encontrado. Já rodou a varredura?</div>`;
+  ir("resultados");
+});
+
+/* ---------- início ---------- */
+async function carregarInicio(){
+  try{
+    const r = await fetch("/api/resumo").then(r=>r.json());
+    $("#inicio-total").textContent = r.total_arquivos.toLocaleString("pt-BR");
+    $("#inicio-total-rot").textContent = r.total_arquivos
+      ? `fotos e vídeos no índice (${fmtMB(r.total_bytes)})`
+      : "rode a varredura para montar o índice";
+    $("#inicio-pessoas").textContent = r.pessoas;
+    $("#inicio-pessoas-rot").textContent = r.pessoas
+      ? `pessoas encontradas · ${r.pessoas_com_nome} com nome`
+      : "procurar rostinhos na varredura";
+    $("#inicio-quarentena").textContent = r.quarentena;
+    $("#grade-inicio").innerHTML = r.ultimas.map(fotoHTML).join("") ||
+      `<div class="aviso">Nenhuma foto no índice ainda — começa pela <b>Varredura</b>.</div>`;
+  }catch(e){}
+}
+
+/* ---------- pessoas ---------- */
+let pessoasCache = [], juntando=false, selecionados=[];
+function pessoaHTML(p){
+  return `<div class="pessoa ${selecionados.includes(p.id)?"selecionada":""}" data-pessoa="${p.id}">
+    <img class="rosto" loading="lazy" src="${capaURL(p)}" alt="">
+    ${p.nome ? `<div class="nome">${esc(p.nome)}</div>` : `<div class="nomear">Adicionar nome</div>`}
+    <div class="qtd">${p.fotos} foto(s)</div></div>`;
+}
+async function carregarPessoas(){
+  const r = await fetch("/api/pessoas").then(r=>r.json());
+  pessoasCache = r.pessoas;
+  const comNome = pessoasCache.filter(p=>p.nome).length;
+  $("#pessoas-sub").textContent = pessoasCache.length
+    ? `${pessoasCache.length} pessoas · ${comNome} com nome — clica num rostinho para ver as fotos, dar nome e cadastrar o nascimento.`
+    : "Nenhum rostinho ainda. Roda a varredura e clica em “Procurar rostinhos”.";
+  $("#grade-pessoas").innerHTML = pessoasCache.map(pessoaHTML).join("");
+  document.querySelectorAll("#grade-pessoas [data-pessoa]").forEach(el=>el.onclick=async()=>{
+    const id = el.dataset.pessoa;
+    if(!juntando) return abrirPessoa(id);
+    selecionados = selecionados.includes(id) ? selecionados.filter(x=>x!==id) : [...selecionados,id];
+    if(selecionados.length===2){
+      const r = await fetch("/api/pessoa/juntar",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({ids:selecionados})}).then(r=>r.json());
+      selecionados=[]; juntando=false;
+      $("#juntar-status").textContent = r.ok ? "Juntado! Agora é uma pessoa só, somando as fases. 🎉" : (r.erro||"Não consegui juntar.");
+      carregarPessoas();
+    } else {
+      $("#juntar-status").textContent = selecionados.length ? "Agora clica no outro rostinho da mesma pessoa." : "Clica nos dois rostinhos da mesma pessoa.";
+      $("#grade-pessoas").innerHTML = pessoasCache.map(pessoaHTML).join("");
+      document.querySelectorAll("#grade-pessoas [data-pessoa]").forEach(e2=>e2.onclick=el.onclick);
+    }
+  });
+}
+$("#juntar-fases").onclick=()=>{
+  juntando=!juntando; selecionados=[];
+  $("#juntar-status").textContent = juntando
+    ? "Clica nos dois rostinhos da mesma pessoa."
+    : "A mesma pessoa em fases diferentes pode virar dois rostinhos — junta os dois e vira uma só.";
+  carregarPessoas();
+};
+
+/* ---------- detalhe da pessoa ---------- */
+let pessoaAtual = null;
+async function abrirPessoa(id){
+  const todas = [...pessoasCache, ...(await fetch("/api/pessoas?tipo=pet").then(r=>r.json())).pessoas];
+  pessoaAtual = todas.find(p=>p.id===id) || {id, nome:"", nascimento:"", fotos:0, capa:null};
+  $("#pessoa-titulo").textContent = pessoaAtual.nome || "Sem nome ainda";
+  $("#pessoa-sub").textContent = `${pessoaAtual.fotos} foto(s) · ${pessoaAtual.rostos||""} rostinho(s)`;
+  $("#pessoa-nome").value = pessoaAtual.nome || "";
+  $("#pessoa-nascimento").value = pessoaAtual.nascimento || "";
+  $("#pessoa-status").textContent = "";
+  if(pessoaAtual.capa) $("#pessoa-capa").src = capaURL(pessoaAtual);
+  const r = await fetch("/api/pessoa/fotos?id="+encodeURIComponent(id)).then(r=>r.json());
+  $("#grade-pessoa").innerHTML = r.fotos.map(fotoHTML).join("");
+  ir("pessoa");
+}
+$("#pessoa-voltar").onclick=()=>ir(pessoaAtual && pessoaAtual.tipo==="pet" ? "pets" : "pessoas");
+$("#pessoa-salvar").onclick=async()=>{
+  const r = await fetch("/api/pessoa/nomear",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({id:pessoaAtual.id, nome:$("#pessoa-nome").value,
+                         nascimento:$("#pessoa-nascimento").value})}).then(r=>r.json());
+  $("#pessoa-status").textContent = r.ok ? "Salvo! O programa lembra pra sempre. ✅" : (r.erro||"Não consegui salvar.");
+  if(r.ok) $("#pessoa-titulo").textContent = $("#pessoa-nome").value || "Sem nome ainda";
+};
+async function mudarTipo(tipo, rotulo){
+  const r = await fetch("/api/pessoa/tipo",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({id:pessoaAtual.id, tipo})}).then(r=>r.json());
+  if(r.ok){ $("#pessoa-status").textContent = rotulo; setTimeout(()=>ir("pessoas"), 700); }
+}
+$("#pessoa-pet").onclick=()=>mudarTipo("pet","Marcado como pet — mora na tela Pets agora. 🐾");
+$("#pessoa-ignorar").onclick=()=>mudarTipo("ignorado","Pronto: não aparece mais em Pessoas.");
+
+/* ---------- pets ---------- */
+async function carregarPets(){
+  const r = await fetch("/api/pessoas?tipo=pet").then(r=>r.json());
+  $("#grade-pets").innerHTML = r.pessoas.map(pessoaHTML).join("") ||
+    `<div class="aviso">Nenhum pet ainda. Em Pessoas, clica no rostinho do bichinho e marca <b>“É um pet”</b>.</div>`;
+  document.querySelectorAll("#grade-pets [data-pessoa]").forEach(el=>el.onclick=()=>abrirPessoa(el.dataset.pessoa));
+}
+
+/* ---------- linha do tempo ---------- */
+async function carregarLinha(){
+  const r = await fetch("/api/pessoas").then(r=>r.json());
+  pessoasCache = r.pessoas;
+  const sel = $("#linha-pessoa");
+  const atual = sel.value;
+  sel.innerHTML = pessoasCache.map(p=>`<option value="${p.id}">${esc(p.nome||"Sem nome")} (${p.fotos} fotos)</option>`).join("");
+  if(atual) sel.value = atual;
+  desenharLinha();
+}
+async function desenharLinha(){
+  const id = $("#linha-pessoa").value;
+  if(!id){ $("#linha-conteudo").innerHTML = `<div class="aviso">Nenhuma pessoa ainda — roda a varredura e procura os rostinhos.</div>`; return; }
+  const r = await fetch("/api/pessoa/fotos?id="+encodeURIComponent(id)).then(r=>r.json());
+  const anos = {};
+  for(const f of r.fotos){
+    const ano = f.data_foto ? f.data_foto.slice(0,4) : "sem data certa";
+    (anos[ano] ||= []).push(f);
+  }
+  $("#linha-conteudo").innerHTML = Object.keys(anos).sort().reverse().map(ano=>
+    `<div class="mes">${ano} · ${anos[ano].length} foto(s)</div>
+     <div class="grade">${anos[ano].map(fotoHTML).join("")}</div>`).join("");
+}
+$("#linha-pessoa").onchange = desenharLinha;
+
+/* ---------- biblioteca ---------- */
+async function carregarBiblioteca(){
+  const r = await fetch("/api/biblioteca").then(r=>r.json());
+  $("#grade-biblioteca").innerHTML = r.meses.map(m=>
+    `<div class="mes">${nomeMes(m.mes)} · ${m.total} arquivo(s)</div>
+     <div class="grade">${m.itens.map(fotoHTML).join("")}</div>`).join("") ||
+    `<div class="aviso">Índice vazio — roda a <b>Varredura</b> primeiro.</div>`;
+}
+
+/* ---------- buscar por idade ---------- */
+async function carregarSelectIdade(nomeProcurado){
+  const r = await fetch("/api/pessoas").then(r=>r.json());
+  pessoasCache = r.pessoas;
+  const sel = $("#idade-pessoa");
+  sel.innerHTML = pessoasCache.map(p=>
+    `<option value="${p.id}">${esc(p.nome||"Sem nome")} (${p.fotos} fotos)${p.nascimento?"":" · sem nascimento"}</option>`).join("");
+  if(nomeProcurado){
+    const achada = pessoasCache.find(p=>p.nome.toLowerCase()===nomeProcurado.trim().toLowerCase());
+    if(achada) sel.value = achada.id;
+  }
+}
+async function buscarIdade(){
+  const id = $("#idade-pessoa").value, meses = +$("#idade-meses").value || 0;
+  const caixa = $("#idade-resultado");
+  if(!id){ caixa.innerHTML = "Nenhuma pessoa no índice ainda — varredura e rostinhos primeiro."; return; }
+  const r = await fetch(`/api/idade-busca?pessoa=${encodeURIComponent(id)}&meses=${meses}`).then(r=>r.json());
+  if(r.erro){ caixa.innerHTML = `<b>${esc(r.erro)}</b>`; $("#idade-grade").innerHTML=""; return; }
+  caixa.innerHTML = `<b>${esc(r.pessoa||"Pessoa")}, ${meses} meses</b> = fotos entre
+    <b>${fmtData(r.intervalo.inicio)}</b> e <b>${fmtData(r.intervalo.fim_exclusivo)}</b> (sem contar o dia final).
+    Encontrei <b>${r.fotos.length}</b> foto(s) dessa idade` +
+    (r.sem_data_certa.length ? ` e <b>${r.sem_data_certa.length}</b> sem data certa, separadas aqui embaixo.` : ".");
+  $("#idade-grade").innerHTML = r.fotos.map(fotoHTML).join("");
+  $("#idade-semdata-titulo").style.display = r.sem_data_certa.length ? "" : "none";
+  $("#idade-semdata").innerHTML = r.sem_data_certa.map(fotoHTML).join("");
+}
+$("#idade-buscar").onclick = buscarIdade;
+
+/* ---------- achar por foto ---------- */
+$("#porfoto-arquivo").onchange = async e=>{
+  const arq = e.target.files[0]; if(!arq) return;
+  $("#porfoto-preview").innerHTML = `<img src="${URL.createObjectURL(arq)}" alt="">`;
+  $("#porfoto-titulo").textContent = "Procurando…";
+  const r = await fetch("/api/achar-por-foto",{method:"POST",body:arq}).then(r=>r.json());
+  if(r.erro){ $("#porfoto-titulo").textContent="Ops"; $("#porfoto-aviso").innerHTML = `<b>${esc(r.erro)}</b>`; return; }
+  $("#porfoto-titulo").textContent = `${r.fotos.length} foto(s) encontradas`;
+  $("#porfoto-aviso").innerHTML = r.grupos.length
+    ? `Parece ser: ${r.grupos.map(g=>`<b>${esc(g.nome||"sem nome ainda")}</b>`).join(", ")}. Fotos da mais parecida para a menos.`
+    : "Não bateu com nenhum grupo nomeado, mas estas fotos têm o mesmo rostinho:";
+  $("#porfoto-grade").innerHTML = r.fotos.map(fotoHTML).join("") ||
+    `<div class="aviso">Nenhuma foto dessa pessoa no índice. Já procurou os rostinhos na varredura?</div>`;
+};
+
+/* ---------- varredura + rostos ---------- */
+let gruposReais = [], exatasReais = [], timerRostos = null;
+async function statusRostos(){
+  try{
+    const r = await fetch("/api/rostos/status").then(r=>r.json());
+    const pct = r.total ? Math.round(r.feitos/r.total*100) : (r.arquivos_indexados?100:0);
+    $("#rostos-barra").style.width = pct+"%";
+    $("#rostos-status-txt").textContent = r.rodando
+      ? `${r.pausado?"Pausado":"Procurando rostinhos"}: ${r.feitos}/${r.total} fotos · ${r.total_rostos} rostinhos`
+      : r.arquivos_indexados
+        ? `${r.arquivos_indexados} arquivo(s) com rostos procurados · ${r.total_rostos} rostinhos · ${r.pessoas} pessoas`
+        : "rostinhos ainda não procurados";
+    $("#rostos-pausar").style.display = r.rodando && !r.pausado ? "" : "none";
+    $("#rostos-retomar").style.display = r.rodando && r.pausado ? "" : "none";
+    $("#rostos-iniciar").disabled = !!r.rodando;
+    if(r.rodando && !timerRostos) timerRostos = setInterval(statusRostos, 1200);
+    if(!r.rodando && timerRostos){ clearInterval(timerRostos); timerRostos=null; carregarInicio(); }
+  }catch(e){}
+}
+$("#rostos-iniciar").onclick = async ()=>{
+  const r = await fetch("/api/rostos/iniciar",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}).then(r=>r.json());
+  if(r.erro) alert(r.erro + " (Roda a varredura da pasta primeiro.)");
+  statusRostos();
+};
+$("#rostos-pausar").onclick = async ()=>{ await fetch("/api/rostos/pausar",{method:"POST",body:"{}"}); statusRostos(); };
+$("#rostos-retomar").onclick = async ()=>{ await fetch("/api/rostos/retomar",{method:"POST",body:"{}"}); statusRostos(); };
+$("#varrer-escolher").onclick = async ()=>{
+  const r = await fetch("/api/escolher-pasta").then(r=>r.json()).catch(()=>({}));
+  if(r.pasta) $("#varrer-pasta").value = r.pasta;
+};
+$("#varrer-btn").onclick = async ()=>{
+  const pasta = $("#varrer-pasta").value.trim();
+  const saida = $("#varrer-saida");
+  if(!pasta){ saida.innerHTML = `<div class="aviso">Escolhe a pasta das fotos primeiro — pode começar por uma pasta pequena, pra testar.</div>`; return; }
+  $("#varrer-btn").disabled = true; $("#varrer-btn").textContent = "Varrendo…";
+  try{
+    const r = await fetch("/api/varrer?pasta="+encodeURIComponent(pasta)).then(r=>r.json());
+    if(r.erro){ saida.innerHTML = `<div class="aviso"><b>Não consegui:</b> ${esc(r.erro)}</div>`; return; }
+    gruposReais = r.parecidas; exatasReais = r.exatas;
+    fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({pasta_fotos:pasta})}).catch(()=>{});
+    const grupo = g => `<div class="grupo"><div class="cab"><span>${g.tipo==="exata"?"Duplicada exata":"Foto parecida"} · ${g.itens.length} arquivos</span>
+      <span class="libera">libera ${fmtMB(g.libera_bytes)}</span></div>
+      <ul>${g.itens.map(i=>`<li>${esc(i.relativo)} — ${fmtMB(i.bytes)}${i.largura?` · ${i.largura}×${i.altura}`:""}${i.data_foto?` · ${fmtData(i.data_foto)}`:""}</li>`).join("")}</ul></div>`;
+    saida.innerHTML = `
+      <div class="resultado">
+        <div class="cartao"><div class="num">${r.total_arquivos.toLocaleString("pt-BR")}</div><div class="rot">arquivos varridos (${fmtMB(r.total_bytes)})</div></div>
+        <div class="cartao"><div class="num">${r.exatas.length}</div><div class="rot">grupos exatos · libera ${fmtMB(r.libera_exatas_bytes)}</div></div>
+        <div class="cartao"><div class="num">${r.parecidas.length}</div><div class="rot">grupos parecidos · libera até ${fmtMB(r.libera_parecidas_bytes)}</div></div>
+        <div class="cartao"><div class="num">${r.pastas_puladas}</div><div class="rot">pastas puladas por regra (OMINIRA/quarentena)</div></div>
+      </div>
+      <div class="linha" style="margin-bottom:16px">
+        ${r.parecidas.length?`<button class="btn" onclick="mandarProTinder()">💘 Mandar as parecidas para Duplicadas</button>`:""}
+        ${r.exatas.length?`<button class="btn sec" onclick="exatasEmLote()">📦 Exatas em lote para a quarentena</button>
+        <span style="color:var(--muted)">Fica uma cópia de cada foto; as outras vão para a quarentena, reversível.</span>`:""}
+      </div>
+      ${r.exatas.slice(0,20).map(grupo).join("")}
+      ${r.parecidas.slice(0,20).map(grupo).join("")}
+      ${!r.exatas.length && !r.parecidas.length ? `<div class="aviso">Nenhuma duplicada nem parecida nessa pasta. 🎉</div>`:""}`;
+    carregarInicio();
+  } finally {
+    $("#varrer-btn").disabled = false; $("#varrer-btn").textContent = "Varrer";
+  }
+};
+async function exatasEmLote(){
+  const perdedoras = [];
+  for(const g of exatasReais){
+    const ordenados = [...g.itens].sort((a,b)=>a.caminho.length-b.caminho.length);
+    perdedoras.push(...ordenados.slice(1).map(i=>i.caminho));
+  }
+  if(!confirm(`Mover ${perdedoras.length} cópia(s) idêntica(s) para a sua pasta de duplicadas?\nFica uma cópia de cada foto no lugar. Nada é apagado — dá para restaurar tudo na Quarentena.`)) return;
+  const r = await fetch("/api/quarentena/aplicar",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({perdedoras})}).then(r=>r.json());
+  if(r.erro){ alert(r.erro); ir("quarentena"); return; }
+  alert(`${r.movidos.length} cópia(s) movida(s) para ${r.pasta}. Revisa na Quarentena quando quiser.`);
+  ir("quarentena");
+}
+function mandarProTinder(){
+  fila = gruposReais.filter(g=>g.itens.length>=2).map(g=>({
+    titulo: g.itens.length>2 ? `Grupo com ${g.itens.length} parecidas` : "Fotos parecidas",
+    libera: g.libera_bytes, real:true,
+    a: itemReal(g.itens[0]), b: itemReal(g.itens[1]),
+    caminhos: g.itens.map(i=>i.caminho)
+  }));
+  reiniciarTinder(); ir("tinder");
+  $("#tinder-sub").textContent = "Grupos reais da sua varredura. Nada é apagado no clique.";
+}
+function itemReal(i){
+  return { rotulo:i.nome, etiqueta:i.data_foto?fmtData(i.data_foto):"sem data certa",
+    meta:`${i.largura?i.largura+" × "+i.altura+" · ":""}${fmtMB(i.bytes)} · ${i.relativo}`,
+    img:mini(i), caminho:i.caminho };
+}
+
+/* ---------- duplicadas ---------- */
+let fila = [], pos = 0, liberado = 0, duas = 0, historico = [], decisoes = 0, perdedoras = [];
+function reiniciarTinder(){ pos=0; liberado=0; duas=0; historico=[]; decisoes=0; perdedoras=[]; desenharTinder(); }
+function candidata(p, letra){
+  return `<div class="candidata"><div class="img"><img src="${p.img}" alt="">
+    <span class="etiqueta">${esc(p.etiqueta)}</span><div class="letra">${letra}</div></div>
+    <div class="info"><b>${esc(p.rotulo)}</b><div>${esc(p.meta)}</div></div></div>`;
+}
+function desenharTinder(){
+  const palco = $("#tinder-palco");
+  const restam = Math.max(0, fila.length-pos);
+  $("#selo-tinder").textContent = restam;
+  $("#selo-tinder").style.display = restam ? "" : "none";
+  $("#cartao-fila").textContent = fila.length ? restam+" grupos" : "—";
+  $("#tinder-progresso").textContent = !fila.length ? "" :
+    pos>=fila.length ? "Fila terminada" : `Grupo ${pos+1} de ${fila.length}`;
+  $("#tinder-barra").style.width = (fila.length? Math.min(pos,fila.length)/fila.length*100 : 0)+"%";
+  $("#tinder-stats").textContent = fila.length
+    ? `Liberaria ${fmtMB(liberado)} · ficam as duas: ${duas} · decisões: ${decisoes}` : "";
+  $("#tinder-desfazer").style.opacity = historico.length?1:.45;
+  const aplicar=$("#tinder-aplicar");
+  aplicar.disabled = decisoes===0;
+  aplicar.textContent = decisoes? `Aplicar ${decisoes} decisão(ões)` : "Aplicar decisões";
+  if(!fila.length){
+    palco.innerHTML = `<div class="fim"><div class="grande">Nenhum grupo na fila</div>
+      <p style="color:var(--muted)">Roda a varredura e manda as fotos parecidas para cá.</p><br>
+      <button class="btn" onclick="ir('varredura')">Ir para a Varredura</button></div>`;
+    return;
+  }
+  if(pos>=fila.length){
+    palco.innerHTML = `<div class="fim"><div class="grande">🎉 Fila zerada!</div>
+      <p style="color:var(--muted)">Você decidiu tudo. Clica em “Aplicar decisões” e as perdedoras
+      vão para a quarentena, reversíveis, até a sua revisão final.</p></div>`;
+    return;
+  }
+  const g = fila[pos];
+  palco.innerHTML = `<h2>${esc(g.titulo)}</h2><div class="dupla">${candidata(g.a,"A")}${candidata(g.b,"B")}</div>
+    <div class="acoes">
+      <button class="fica" onclick="decidir('a')">← Fica a A</button>
+      <button class="duas" onclick="decidir('duas')">Ficam as duas</button>
+      <button class="fica" onclick="decidir('b')">Fica a B →</button>
+    </div>`;
+}
+async function decidir(escolha){
+  const g = fila[pos]; if(!g) return;
+  historico.push({pos, liberado, duas, perdedoras:[...perdedoras]});
+  if(escolha==="duas") duas++; else {
+    liberado += g.libera;
+    const perdedora = escolha==="a" ? g.b : g.a;
+    if(perdedora.caminho) perdedoras.push(perdedora.caminho);
+  }
+  decisoes++; pos++;
+  desenharTinder();
+  fetch("/api/decisao",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({quando:new Date().toISOString(), escolha, titulo:g.titulo,
+      real:!!g.real, caminhos:g.caminhos||null, libera_bytes:g.libera})}).catch(()=>{});
+}
+$("#tinder-aplicar").onclick = async ()=>{
+  if(!decisoes) return;
+  if(!perdedoras.length){ decisoes=0; desenharTinder(); ir("quarentena"); return; }
+  const btn=$("#tinder-aplicar"); btn.disabled=true; btn.textContent="Movendo…";
+  try{
+    const r=await fetch("/api/quarentena/aplicar",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({perdedoras})}).then(r=>r.json());
+    if(r.erro){ alert(r.erro); ir("quarentena"); return; }
+    $("#quarentena-info").innerHTML = `<b>${r.movidos.length} arquivo(s) movido(s)</b> para
+      <b>${esc(r.pasta)}</b>. Nada foi apagado: dá para restaurar tudo ou apagar tudo de uma vez aqui.
+      ${r.erros.length?`<br>Não consegui mover ${r.erros.length}: ${r.erros.map(e=>esc(e.caminho)+" ("+esc(e.erro)+")").join("; ")}`:""}`;
+    decisoes=0; perdedoras=[]; desenharTinder(); ir("quarentena");
+  } finally { desenharTinder(); }
+};
+$("#tinder-desfazer").onclick = ()=>{
+  const h = historico.pop(); if(!h) return;
+  pos=h.pos; liberado=h.liberado; duas=h.duas; perdedoras=h.perdedoras||[];
+  decisoes=Math.max(0,decisoes-1); desenharTinder();
+};
+document.addEventListener("keydown", e=>{
+  if(!$("#tela-tinder").classList.contains("ativa") || pos>=fila.length) return;
+  if(e.key==="ArrowLeft") decidir("a");
+  if(e.key==="ArrowRight") decidir("b");
+  if(e.key==="ArrowUp") decidir("duas");
+});
+
+/* ---------- quarentena ---------- */
+async function carregarQuarentena(){
+  try{
+    const r=await fetch("/api/quarentena").then(r=>r.json());
+    $("#quarentena-qtd").textContent=r.quantidade;
+    $("#quarentena-tamanho").textContent=fmtMB(r.bytes);
+    $("#quarentena-restaurar").disabled=r.quantidade===0;
+    $("#quarentena-apagar").disabled=r.quantidade===0;
+    if(r.quantidade) $("#quarentena-info").innerHTML =
+      `<b>${r.quantidade} arquivo(s)</b> esperando em <b>${esc(r.pasta)}</b>, somando <b>${fmtMB(r.bytes)}</b>.
+       Restaure tudo ao lugar de origem ou apague tudo de uma vez.`;
+  }catch(e){}
+}
+async function salvarPastaDuplicadas(){
+  const pasta=$("#quarentena-pasta").value.trim(); if(!pasta) return;
+  await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({pasta_duplicadas:pasta})}).catch(()=>{});
+}
+$("#quarentena-pasta").addEventListener("change", salvarPastaDuplicadas);
+$("#quarentena-escolher").onclick = async ()=>{
+  const r=await fetch("/api/escolher-pasta").then(r=>r.json()).catch(()=>({}));
+  if(r.pasta){ $("#quarentena-pasta").value=r.pasta; salvarPastaDuplicadas(); }
+};
+$("#quarentena-apagar").onclick = async ()=>{
+  const qtd=$("#quarentena-qtd").textContent, tam=$("#quarentena-tamanho").textContent;
+  if(!confirm(`Apagar ${qtd} arquivo(s) da pasta de duplicadas e liberar ${tam}?\n\nDepois de apagar não tem desfazer.`)) return;
+  const r=await fetch("/api/quarentena/apagar",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}).then(r=>r.json());
+  $("#quarentena-info").innerHTML = `<b>${r.apagados.length} arquivo(s) apagado(s)</b>, ${fmtMB(r.bytes_liberados)} liberados. 🎉`;
+  carregarQuarentena(); carregarInicio();
+};
+$("#quarentena-restaurar").onclick = async ()=>{
+  const r=await fetch("/api/quarentena/restaurar",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}).then(r=>r.json());
+  $("#quarentena-info").innerHTML = `<b>${r.restaurados.length} arquivo(s) restaurado(s)</b> ao lugar de origem.`;
+  carregarQuarentena(); carregarInicio();
+};
+
+/* ---------- botão Atualizar ---------- */
+$("#btn-atualizar").onclick = async ()=>{
+  const btn=$("#btn-atualizar"), st=$("#atualizar-status");
+  btn.disabled=true; btn.textContent="🔄 Verificando…";
+  try{
+    const r=await fetch("/api/atualizacao").then(r=>r.json());
+    st.innerHTML = esc(r.mensagem||"") +
+      (r.baixar ? `<br><a href="${esc(r.baixar)}" target="_blank" style="color:var(--azul);font-weight:800">Baixar a versão ${esc(r.versao_nova)}</a>` : "");
+  }catch(e){
+    st.textContent="Não consegui verificar agora. Suas fotos e decisões estão seguras.";
+  } finally {
+    btn.disabled=false; btn.textContent="🔄 Atualizar";
+  }
+};
+
+/* ---------- assistente de primeira abertura ---------- */
+document.querySelectorAll("[data-escolher]").forEach(btn=>{
+  btn.onclick=async()=>{
+    const r=await fetch("/api/escolher-pasta").then(r=>r.json()).catch(()=>({}));
+    if(r.pasta) document.getElementById(btn.dataset.escolher).value=r.pasta;
+  };
+});
+if(new URLSearchParams(location.search).has("assistente")) $("#assistente").style.display="flex";
+fetch("/api/config").then(r=>r.json()).then(cfg=>{
+  if(cfg.pasta_fotos) $("#varrer-pasta").value=cfg.pasta_fotos;
+  if(cfg.pasta_duplicadas) $("#quarentena-pasta").value=cfg.pasta_duplicadas;
+  if(!cfg.pasta_fotos || !cfg.pasta_duplicadas){
+    if(cfg.pasta_fotos) $("#assist-fotos").value=cfg.pasta_fotos;
+    if(cfg.pasta_duplicadas) $("#assist-duplicadas").value=cfg.pasta_duplicadas;
+    $("#assistente").style.display="flex";
+  }
+}).catch(()=>{});
+$("#assist-comecar").onclick=async()=>{
+  const fotos=$("#assist-fotos").value.trim(), dup=$("#assist-duplicadas").value.trim();
+  if(!fotos || !dup){ $("#assist-erro").textContent="Escolhe as duas pastas pra gente começar. 🙂"; return; }
+  await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({pasta_fotos:fotos,pasta_duplicadas:dup})});
+  $("#varrer-pasta").value=fotos; $("#quarentena-pasta").value=dup;
+  $("#assistente").style.display="none"; ir("varredura");
+  $("#varrer-btn").click();
+};
+desenharTinder();
+carregarInicio();
+statusRostos();
+if(location.hash) ir(location.hash.slice(1));
+</script>
+</body>
+</html>

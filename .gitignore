@@ -1,0 +1,9 @@
+dados/
+previas/
+__pycache__/
+dist/
+build/
+*.spec
+testes/amostras/
+# Modelos de rosto (~38 MB): o workflow baixa do OpenCV Zoo com hash conferido
+modelos/*.onnx

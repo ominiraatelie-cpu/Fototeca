@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Fototeca — v1.0.1
+Fototeca — v1.0.2
 
 Programa de PC (Windows) que organiza a fototeca da família sem mandar
 nenhuma foto para a internet: roda só em 127.0.0.1, no PC de quem usa.
@@ -15,6 +15,8 @@ import mimetypes
 import os
 import shutil
 import sys
+import threading
+import time
 import uuid
 from datetime import datetime
 import webbrowser
@@ -27,7 +29,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 # pasta do usuário (%LOCALAPPDATA%\Fototeca no Windows), para o programa
 # funcionar em qualquer PC só instalando, sem Python nem Docker.
 EMPACOTADO = getattr(sys, "frozen", False) or os.environ.get("FOTOTECA_INSTALADO") == "1"
-VERSAO = "1.0.1"
+VERSAO = "1.0.2"
 # Fonte do botão Atualizar: GitHub Releases do repositório da Fototeca.
 # Se o repositório for privado, a API sem login não enxerga as releases e
 # o botão avisa com honestidade (ver RELATORIO). Dá para trocar pela
@@ -123,11 +125,71 @@ def ahash(caminho: Path):
 
 
 def distancia(a: int, b: int) -> int:
-    return bin(a ^ b).count("1")
+    return (a ^ b).bit_count()
+
+
+# Bandas do hash de 64 bits: com distância máxima 5, pelo princípio da
+# casa dos pombos, duas fotos parecidas têm pelo menos uma banda idêntica
+# (6 bandas > 5 bits diferentes). Só comparamos quem divide uma banda —
+# em vez de todos contra todos (65 mil fotos = 2,1 bilhões de pares).
+BANDAS = [(53, 11), (42, 11), (31, 11), (20, 11), (10, 10), (0, 10)]
+
+
+def agrupar_parecidas(hashes: dict, hashes_exatos: dict = None,
+                      distancia_max: int = 5) -> list:
+    """Agrupa chaves cujos hashes perceptuais distam <= distancia_max.
+    Mesmo critério do par a par antigo, sem o custo quadrático."""
+    hashes_exatos = hashes_exatos or {}
+    pai = {k: k for k in hashes}
+
+    def acha(x):
+        while pai[x] != x:
+            pai[x] = pai[pai[x]]
+            x = pai[x]
+        return x
+
+    def une(a, b):
+        ra, rb = acha(a), acha(b)
+        if ra != rb:
+            pai[ra] = rb
+
+    # Hash idêntico: une direto, um representante por hash entra nas bandas
+    por_hash = {}
+    for k, h in hashes.items():
+        por_hash.setdefault(h, []).append(k)
+    representantes = []
+    for h, chaves in por_hash.items():
+        for outra in chaves[1:]:
+            une(chaves[0], outra)
+        representantes.append(chaves[0])
+
+    indice = {}  # (banda, valor) -> representantes já vistos
+    for k in representantes:
+        h = hashes[k]
+        candidatos = set()
+        for bi, (desloc, largura) in enumerate(BANDAS):
+            valor = (h >> desloc) & ((1 << largura) - 1)
+            candidatos.update(indice.get((bi, valor), ()))
+        for outra in candidatos:
+            if (hashes_exatos.get(k)
+                    and hashes_exatos.get(k) == hashes_exatos.get(outra)):
+                continue  # já é duplicada exata, não parecida
+            if distancia(h, hashes[outra]) <= distancia_max:
+                une(k, outra)
+        for bi, (desloc, largura) in enumerate(BANDAS):
+            valor = (h >> desloc) & ((1 << largura) - 1)
+            indice.setdefault((bi, valor), []).append(k)
+
+    grupos = {}
+    for k in hashes:
+        grupos.setdefault(acha(k), []).append(k)
+    return [m for m in grupos.values() if len(m) >= 2]
 
 
 def info_imagem(caminho: Path) -> dict:
-    info = {"largura": None, "altura": None, "data_foto": None}
+    """Dimensões, data EXIF e hash perceptual numa abertura só do arquivo
+    (antes eram duas aberturas por foto — pesava em dezenas de milhares)."""
+    info = {"largura": None, "altura": None, "data_foto": None, "_ahash": None}
     if not TEM_PIL:
         return info
     try:
@@ -143,6 +205,17 @@ def info_imagem(caminho: Path) -> dict:
                         if len(txt) >= 10:
                             info["data_foto"] = txt[:10].replace(":", "-")
                         break
+            try:
+                im.draft("L", (64, 64))  # JPEG: decodifica reduzido, bem mais rápido
+            except Exception:
+                pass
+            cinza = im.convert("L").resize((8, 8))
+            pixels = list(cinza.getdata())
+            media = sum(pixels) / len(pixels)
+            bits = 0
+            for px in pixels:
+                bits = (bits << 1) | (1 if px >= media else 0)
+            info["_ahash"] = bits
     except Exception:
         pass
     return info
@@ -166,10 +239,20 @@ def item(caminho: Path, raiz: Path) -> dict:
     return dados
 
 
-def varrer(pasta: str, limite: int = 200000) -> dict:
+def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
+    """Varredura somente-leitura. `progresso` é chamado com
+    {etapa, feitos, total} para a tela mostrar o andamento."""
+    def avisar(etapa, feitos=0, total=0):
+        if progresso:
+            try:
+                progresso({"etapa": etapa, "feitos": feitos, "total": total})
+            except Exception:
+                pass
+
     raiz = Path(pasta).expanduser()
     if not raiz.is_dir():
         return {"erro": f"Pasta não encontrada: {pasta}"}
+    avisar("Procurando fotos e vídeos nas pastas…")
 
     arquivos = []
     pulados_ominira = 0
@@ -186,11 +269,19 @@ def varrer(pasta: str, limite: int = 200000) -> dict:
                     break
 
     itens = {}
-    for p in arquivos:
+    ahashes = {}
+    total = len(arquivos)
+    for n, p in enumerate(arquivos, 1):
         try:
-            itens[str(p)] = item(p, raiz)
+            dados = item(p, raiz)
+            h = dados.pop("_ahash", None)
+            if h is not None:
+                ahashes[str(p)] = h
+            itens[str(p)] = dados
         except OSError:
             continue
+        if n % 200 == 0 or n == total:
+            avisar("Lendo data, tamanho e resolução das fotos…", n, total)
 
     # --- Duplicadas exatas: mesmo tamanho -> mesmo hash ---
     por_tamanho = {}
@@ -201,6 +292,7 @@ def varrer(pasta: str, limite: int = 200000) -> dict:
             pass
     exatas = []
     hashes_exatos = {}
+    avisar("Conferindo duplicadas idênticas…", 0, total)
     for tamanho, grupo in por_tamanho.items():
         if len(grupo) < 2 or tamanho == 0:
             continue
@@ -234,34 +326,10 @@ def varrer(pasta: str, limite: int = 200000) -> dict:
             vistos.add(h)
         unicas.append(p)
     fotos = unicas
-    hashes = {}
-    for p in fotos:
-        h = ahash(p)
-        if h is not None:
-            hashes[str(p)] = h
-    pai = {k: k for k in hashes}
-
-    def acha(x):
-        while pai[x] != x:
-            pai[x] = pai[pai[x]]
-            x = pai[x]
-        return x
-
-    chaves = list(hashes)
-    for i in range(len(chaves)):
-        for j in range(i + 1, len(chaves)):
-            a, b = chaves[i], chaves[j]
-            if hashes_exatos.get(a) and hashes_exatos.get(a) == hashes_exatos.get(b):
-                continue  # já é exata
-            if distancia(hashes[a], hashes[b]) <= 5:
-                pai[acha(a)] = acha(b)
-    grupos = {}
-    for k in chaves:
-        grupos.setdefault(acha(k), []).append(k)
+    hashes = {str(p): ahashes[str(p)] for p in fotos if str(p) in ahashes}
+    avisar("Agrupando fotos parecidas…", len(hashes), len(hashes))
     parecidas = []
-    for membros in grupos.values():
-        if len(membros) < 2:
-            continue
+    for membros in agrupar_parecidas(hashes, hashes_exatos):
         lista = [itens[m] for m in membros if m in itens]
         if len(lista) < 2:
             continue
@@ -279,6 +347,7 @@ def varrer(pasta: str, limite: int = 200000) -> dict:
     except OSError:
         pass
 
+    avisar("Guardando o índice…", total, total)
     exatas.sort(key=lambda g: -g["libera_bytes"])
     parecidas.sort(key=lambda g: -g["libera_bytes"])
     return {
@@ -292,6 +361,50 @@ def varrer(pasta: str, limite: int = 200000) -> dict:
         "libera_parecidas_bytes": sum(g["libera_bytes"] for g in parecidas),
         "somente_leitura": True,
     }
+
+
+# Varredura em segundo plano com progresso para a tela acompanhar
+VARREDURA = {"rodando": False, "etapa": "", "feitos": 0, "total": 0,
+             "resultado": None, "erro": None, "inicio": None}
+_VARREDURA_TRAVA = threading.Lock()
+
+
+def iniciar_varredura(pasta: str) -> dict:
+    with _VARREDURA_TRAVA:
+        if VARREDURA["rodando"]:
+            return {"erro": "Já tem uma varredura rodando."}
+        VARREDURA.update({"rodando": True, "etapa": "Começando…", "feitos": 0,
+                          "total": 0, "resultado": None, "erro": None,
+                          "inicio": time.time()})
+
+    def trabalho():
+        try:
+            resultado = varrer(
+                pasta,
+                progresso=lambda e: VARREDURA.update(
+                    {"etapa": e["etapa"], "feitos": e["feitos"],
+                     "total": e["total"]}))
+            if resultado.get("erro"):
+                VARREDURA["erro"] = resultado["erro"]
+            else:
+                VARREDURA["resultado"] = resultado
+        except Exception as e:  # nunca derruba o programa
+            VARREDURA["erro"] = str(e)
+        finally:
+            VARREDURA["rodando"] = False
+            VARREDURA["etapa"] = "Pronto" if not VARREDURA["erro"] else "Não consegui"
+
+    threading.Thread(target=trabalho, daemon=True).start()
+    return {"ok": True}
+
+
+def status_varredura() -> dict:
+    return {"rodando": VARREDURA["rodando"], "etapa": VARREDURA["etapa"],
+            "feitos": VARREDURA["feitos"], "total": VARREDURA["total"],
+            "erro": VARREDURA["erro"],
+            "pronto": VARREDURA["resultado"] is not None,
+            "segundos": round(time.time() - VARREDURA["inicio"])
+            if VARREDURA["inicio"] else 0}
 
 
 # ---------------- quarentena (FOTOTECA - DUPLICADAS) ----------------
@@ -624,6 +737,13 @@ class Handler(BaseHTTPRequestHandler):
             if not pasta:
                 return self._json({"erro": "Informe a pasta"}, 400)
             self._json(varrer(pasta))
+        elif url.path == "/api/varrer/status":
+            self._json(status_varredura())
+        elif url.path == "/api/varrer/resultado":
+            if VARREDURA["resultado"] is None:
+                self._json({"erro": VARREDURA["erro"] or "Varredura ainda não terminou."}, 409)
+            else:
+                self._json(VARREDURA["resultado"])
         elif url.path == "/api/indice":
             arquivo = DADOS / "indice.json"
             if arquivo.is_file():
@@ -735,7 +855,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlparse(self.path)
-        if url.path == "/api/config":
+        if url.path == "/api/varrer/iniciar":
+            tamanho = int(self.headers.get("Content-Length", 0))
+            try:
+                corpo = json.loads(self.rfile.read(tamanho) or b"{}")
+            except Exception:
+                corpo = {}
+            pasta = (corpo.get("pasta") or "").strip()
+            if not pasta:
+                return self._json({"erro": "Informe a pasta"}, 400)
+            resultado = iniciar_varredura(pasta)
+            self._json(resultado, 409 if resultado.get("erro") else 200)
+        elif url.path == "/api/config":
             tamanho = int(self.headers.get("Content-Length", 0))
             try:
                 config = json.loads(self.rfile.read(tamanho) or b"{}")

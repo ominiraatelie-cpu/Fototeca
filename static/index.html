@@ -140,7 +140,7 @@
     </nav>
     <div class="rodape-menu">
       <button class="btn" id="btn-atualizar" style="width:100%;margin-bottom:10px">🔄 Atualizar</button>
-      <div id="atualizar-status">Versão 1.0.1<br>
+      <div id="atualizar-status">Versão 1.0.2<br>
       Varredura somente leitura: nada é movido nem apagado sem a sua decisão.</div>
     </div>
   </aside>
@@ -626,8 +626,28 @@ $("#varrer-btn").onclick = async ()=>{
   const saida = $("#varrer-saida");
   if(!pasta){ saida.innerHTML = `<div class="aviso">Escolhe a pasta das fotos primeiro — pode começar por uma pasta pequena, pra testar.</div>`; return; }
   $("#varrer-btn").disabled = true; $("#varrer-btn").textContent = "Varrendo…";
+  saida.innerHTML = `<div class="grupo"><div class="cab"><span id="varrer-etapa">Começando…</span>
+    <span id="varrer-conta" style="color:var(--muted)"></span></div>
+    <div class="barra azul" style="margin:10px 0 4px"><div id="varrer-barra" style="width:2%"></div></div>
+    <div style="color:var(--muted)">Somente leitura: nada é movido nem apagado. Pode usar as outras telas enquanto varre.</div></div>`;
   try{
-    const r = await fetch("/api/varrer?pasta="+encodeURIComponent(pasta)).then(r=>r.json());
+    const inicio = await fetch("/api/varrer/iniciar",{method:"POST",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify({pasta})}).then(r=>r.json());
+    if(inicio.erro) throw new Error(inicio.erro);
+    let r = null;
+    while(!r){
+      await new Promise(res=>setTimeout(res,600));
+      const st = await fetch("/api/varrer/status").then(r=>r.json());
+      const etapaEl = $("#varrer-etapa"), contaEl = $("#varrer-conta"), barraEl = $("#varrer-barra");
+      if(etapaEl) etapaEl.textContent = st.etapa || "Varrendo…";
+      if(contaEl) contaEl.textContent = st.total
+        ? `${st.feitos.toLocaleString("pt-BR")} de ${st.total.toLocaleString("pt-BR")} arquivos · ${st.segundos}s`
+        : `${st.segundos}s`;
+      if(barraEl && st.total) barraEl.style.width =
+        Math.max(2, Math.round(st.feitos/st.total*100)) + "%";
+      if(st.erro) throw new Error(st.erro);
+      if(st.pronto) r = await fetch("/api/varrer/resultado").then(r=>r.json());
+    }
     if(r.erro){ saida.innerHTML = `<div class="aviso"><b>Não consegui:</b> ${esc(r.erro)}</div>`; return; }
     gruposReais = r.parecidas; exatasReais = r.exatas;
     fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},
@@ -651,6 +671,8 @@ $("#varrer-btn").onclick = async ()=>{
       ${r.parecidas.slice(0,20).map(grupo).join("")}
       ${!r.exatas.length && !r.parecidas.length ? `<div class="aviso">Nenhuma duplicada nem parecida nessa pasta. 🎉</div>`:""}`;
     carregarInicio();
+  } catch(e){
+    saida.innerHTML = `<div class="aviso"><b>Não consegui:</b> ${esc(e.message||e)}</div>`;
   } finally {
     $("#varrer-btn").disabled = false; $("#varrer-btn").textContent = "Varrer";
   }

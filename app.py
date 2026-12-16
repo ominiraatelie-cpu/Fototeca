@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Fototeca — v1.0.2
+Fototeca — v1.0.3
 
 Programa de PC (Windows) que organiza a fototeca da família sem mandar
 nenhuma foto para a internet: roda só em 127.0.0.1, no PC de quem usa.
@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 # pasta do usuário (%LOCALAPPDATA%\Fototeca no Windows), para o programa
 # funcionar em qualquer PC só instalando, sem Python nem Docker.
 EMPACOTADO = getattr(sys, "frozen", False) or os.environ.get("FOTOTECA_INSTALADO") == "1"
-VERSAO = "1.0.2"
+VERSAO = "1.0.3"
 # Fonte do botão Atualizar: GitHub Releases do repositório da Fototeca.
 # Se o repositório for privado, a API sem login não enxerga as releases e
 # o botão avisa com honestidade (ver RELATORIO). Dá para trocar pela
@@ -956,6 +956,8 @@ def abrir_janela_nativa(endereco: str) -> bool:
             min_size=(1024, 640))
         MODO_JANELA = "nativa"
         icone = BASE / "fototeca.ico"
+        if not icone.is_file():
+            icone = BASE / "pacote" / "fototeca.ico"
         opcoes = {}
         if sys.platform.startswith("win"):
             opcoes["gui"] = "edgechromium"  # WebView2, sem navegador visível

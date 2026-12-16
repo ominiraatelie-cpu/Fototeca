@@ -1,8 +1,8 @@
 # Gera o Fototeca.exe para Windows — sem precisar de Python no PC de quem instala.
 # Roda numa máquina Windows ou no GitHub Actions (windows-latest).
-# Uso: .\pacote\build-windows.ps1 [-Versao 1.0.2] [-PularInstalacao]
+# Uso: .\pacote\build-windows.ps1 [-Versao 1.0.3] [-PularInstalacao]
 param(
-  [string]$Versao = "1.0.2",
+  [string]$Versao = "1.0.3",
   [switch]$PularInstalacao
 )
 $ErrorActionPreference = "Stop"
@@ -19,11 +19,10 @@ foreach ($obrigatorio in @("app.py", "static\index.html",
 
 # O .ico é binário e não sobe pelo push de texto: ele vai como .b64 e
 # é reconstruído aqui (ícone do programa e do instalador).
-if (-not (Test-Path "pacote\fototeca.ico")) {
-  $b64 = Get-Content "pacote\fototeca.ico.b64" -Raw
-  [IO.File]::WriteAllBytes("pacote\fototeca.ico",
-    [Convert]::FromBase64String($b64))
-}
+# Sempre reconstruir do .b64: ícone velho em disco não pode vazar p/ o build.
+$b64 = Get-Content "pacote\fototeca.ico.b64" -Raw
+[IO.File]::WriteAllBytes("pacote\fototeca.ico",
+  [Convert]::FromBase64String($b64))
 
 if (-not $PularInstalacao) {
   python -m pip install --upgrade pip

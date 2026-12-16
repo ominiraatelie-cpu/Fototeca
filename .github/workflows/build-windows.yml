@@ -151,9 +151,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $PSNativeCommandUseErrorActionPreference = $false
           gh release view "v${{ steps.versao.outputs.versao }}" --repo $env:GITHUB_REPOSITORY 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) { "existe=sim" >> $env:GITHUB_OUTPUT }
           else { "existe=nao" >> $env:GITHUB_OUTPUT }
+          exit 0
 
       - name: Criar GitHub Release (se ainda não existe)
         if: steps.release.outputs.existe == 'nao'

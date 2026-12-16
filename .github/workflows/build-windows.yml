@@ -2,16 +2,16 @@ name: Gerar instalador Windows
 
 # A Muse desenvolve no Linux; o .exe do Windows é gerado aqui,
 # numa máquina Windows do GitHub, e sai como arquivo para baixar.
-# - Push na main / botão manual: gera artefatos (Fototeca.exe + instalador).
-# - Tag v* (ex.: v1.0.0): além disso, cria o GitHub Release com o instalador —
+# - Push na main / botão manual / tag v*: gera artefatos e cria a Release
+#   da versão que está no app.py (se ainda não existir) com o instalador —
 #   é essa Release que o botão Atualizar do programa consulta.
 on:
   workflow_dispatch:
     inputs:
       versao:
-        description: "Versão do instalador (ex.: 1.0.0)"
+        description: "Versão do instalador (vazio = lê do app.py)"
         required: false
-        default: "1.0.0"
+        default: ""
   push:
     branches: [main]
     tags: ["v*"]
@@ -43,7 +43,12 @@ jobs:
           } elseif ("${{ inputs.versao }}") {
             $versao = "${{ inputs.versao }}"
           } else {
-            $versao = "1.0.0"
+            # Versão mora no app.py (VERSAO): push na main publica a
+            # Release dessa versão sem precisar editar este arquivo.
+            $linha = Select-String -Path app.py -Pattern '^VERSAO = "([0-9.]+)"' |
+              Select-Object -First 1
+            if (-not $linha) { throw "VERSAO não encontrada no app.py" }
+            $versao = $linha.Matches[0].Groups[1].Value
           }
           if ($versao -notmatch '^\d+\.\d+\.\d+$') {
             throw "Versão inválida: '$versao' (esperado X.Y.Z, ex.: 1.0.0)"
@@ -58,7 +63,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "pip falhou ($LASTEXITCODE)" }
           python -m pip install -r requirements.txt pyinstaller
           if ($LASTEXITCODE -ne 0) { throw "pip install falhou ($LASTEXITCODE)" }
-          python -c "import cv2, numpy, PIL; print('OpenCV', cv2.__version__, '| numpy', numpy.__version__, '| Pillow', PIL.__version__)"
+          python -c "import cv2, numpy, PIL, webview; print('OpenCV', cv2.__version__, '| numpy', numpy.__version__, '| Pillow', PIL.__version__, '| pywebview OK')"
           if ($LASTEXITCODE -ne 0) { throw "import de cv2/numpy/Pillow falhou ($LASTEXITCODE)" }
 
       - name: Baixar modelos de rosto (OpenCV Zoo, hash conferido)
@@ -116,7 +121,10 @@ jobs:
               } catch { }
             }
             if (-not $ok) { throw "Fototeca.exe não respondeu em /api/saude em 120s" }
-            Write-Host "Saúde OK: versao=$($saude.versao) pillow=$($saude.pillow)"
+            Write-Host "Saúde OK: versao=$($saude.versao) pillow=$($saude.pillow) janela=$($saude.janela)"
+            if ($saude.janela -ne "nativa") {
+              throw "Fototeca.exe não abriu a janela própria (janela=$($saude.janela)); navegador não é aceitável"
+            }
           } finally {
             if (-not $processo.HasExited) { Stop-Process -Id $processo.Id -Force }
           }

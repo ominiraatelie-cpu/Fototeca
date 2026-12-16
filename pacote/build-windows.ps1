@@ -17,6 +17,14 @@ foreach ($obrigatorio in @("app.py", "static\index.html",
   }
 }
 
+# O .ico é binário e não sobe pelo push de texto: ele vai como .b64 e
+# é reconstruído aqui (ícone do programa e do instalador).
+if (-not (Test-Path "pacote\fototeca.ico")) {
+  $b64 = Get-Content "pacote\fototeca.ico.b64" -Raw
+  [IO.File]::WriteAllBytes("pacote\fototeca.ico",
+    [Convert]::FromBase64String($b64))
+}
+
 if (-not $PularInstalacao) {
   python -m pip install --upgrade pip
   if ($LASTEXITCODE -ne 0) { throw "pip install --upgrade pip falhou ($LASTEXITCODE)" }

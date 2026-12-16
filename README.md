@@ -63,6 +63,10 @@ Windows: `pacote\build-windows.ps1` + Inno Setup em `pacote\Fototeca.iss`.
 python testes/testar.py             # varredura, exatas, parecidas, idade
 python testes/testar_quarentena.py  # mover, restaurar, apagar, OMINIRA fora
 python testes/testar_rostos.py      # detectar, agrupar, juntar, pet, achar
+python testes/testar_icone.py       # ícone aprovado, atalho sem disquete
 ```
 
 Os testes usam só imagens sintéticas/fictícias — nunca fotos reais.
+
+Ícone da v1.0.3: duas fotinhas sobrepostas com coração, fundo escuro
+(aprovado pela Su); o atalho aponta para ele explicitamente.

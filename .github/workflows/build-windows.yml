@@ -1,0 +1,168 @@
+name: Gerar instalador Windows
+
+# A Muse desenvolve no Linux; o .exe do Windows é gerado aqui,
+# numa máquina Windows do GitHub, e sai como arquivo para baixar.
+# - Push na main / botão manual: gera artefatos (Fototeca.exe + instalador).
+# - Tag v* (ex.: v1.0.0): além disso, cria o GitHub Release com o instalador —
+#   é essa Release que o botão Atualizar do programa consulta.
+on:
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: "Versão do instalador (ex.: 1.0.0)"
+        required: false
+        default: "1.0.0"
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: write # necessário só para criar o Release na tag
+
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Definir versão
+        id: versao
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $versao = $env:GITHUB_REF_NAME.TrimStart("v")
+          } elseif ("${{ inputs.versao }}") {
+            $versao = "${{ inputs.versao }}"
+          } else {
+            $versao = "1.0.0"
+          }
+          if ($versao -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Versão inválida: '$versao' (esperado X.Y.Z, ex.: 1.0.0)"
+          }
+          "versao=$versao" >> $env:GITHUB_OUTPUT
+          Write-Host "Versão: $versao"
+
+      - name: Instalar dependências
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          if ($LASTEXITCODE -ne 0) { throw "pip falhou ($LASTEXITCODE)" }
+          python -m pip install -r requirements.txt pyinstaller
+          if ($LASTEXITCODE -ne 0) { throw "pip install falhou ($LASTEXITCODE)" }
+          python -c "import cv2, numpy, PIL; print('OpenCV', cv2.__version__, '| numpy', numpy.__version__, '| Pillow', PIL.__version__)"
+          if ($LASTEXITCODE -ne 0) { throw "import de cv2/numpy/Pillow falhou ($LASTEXITCODE)" }
+
+      - name: Baixar modelos de rosto (OpenCV Zoo, hash conferido)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force modelos | Out-Null
+          $arquivos = @(
+            @{ Nome = "face_detection_yunet_2023mar.onnx"
+               Url = "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
+               Sha = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4" },
+            @{ Nome = "face_recognition_sface_2021dec.onnx"
+               Url = "https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx"
+               Sha = "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79" }
+          )
+          foreach ($a in $arquivos) {
+            $destino = "modelos\$($a.Nome)"
+            if (-not (Test-Path $destino)) {
+              Invoke-WebRequest -Uri $a.Url -OutFile $destino
+            }
+            $hash = (Get-FileHash $destino -Algorithm SHA256).Hash.ToLower()
+            if ($hash -ne $a.Sha) { throw "Hash não confere: $($a.Nome) ($hash)" }
+            Write-Host "Modelo OK: $($a.Nome)"
+          }
+
+      - name: Rodar testes
+        shell: pwsh
+        run: |
+          $testes = Get-ChildItem testes\*.py | Sort-Object Name
+          if (-not $testes) { throw "Nenhum teste encontrado em testes\*.py" }
+          foreach ($teste in $testes) {
+            Write-Host "== $($teste.Name) =="
+            python $teste.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Teste $($teste.Name) falhou ($LASTEXITCODE)" }
+          }
+
+      - name: Gerar Fototeca.exe (PyInstaller, com modelos/)
+        shell: pwsh
+        run: ./pacote/build-windows.ps1 -Versao "${{ steps.versao.outputs.versao }}" -PularInstalacao
+
+      - name: Testar o Fototeca.exe gerado (sobe e responde /api/saude)
+        shell: pwsh
+        run: |
+          $env:PORTA = "18765"
+          $processo = Start-Process -FilePath "dist\Fototeca.exe" -PassThru
+          try {
+            $ok = $false
+            foreach ($tentativa in 1..60) {
+              Start-Sleep -Seconds 2
+              if ($processo.HasExited) {
+                throw "Fototeca.exe fechou sozinho (código $($processo.ExitCode))"
+              }
+              try {
+                $saude = Invoke-RestMethod -Uri "http://127.0.0.1:18765/api/saude" -TimeoutSec 3
+                if ($saude.ok) { $ok = $true; break }
+              } catch { }
+            }
+            if (-not $ok) { throw "Fototeca.exe não respondeu em /api/saude em 120s" }
+            Write-Host "Saúde OK: versao=$($saude.versao) pillow=$($saude.pillow)"
+          } finally {
+            if (-not $processo.HasExited) { Stop-Process -Id $processo.Id -Force }
+          }
+
+      - name: Gerar instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco install innosetup falhou ($LASTEXITCODE)" }
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { $iscc = "C:\Program Files\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe não encontrado após instalar o Inno Setup" }
+          & $iscc "/DAppVersao=${{ steps.versao.outputs.versao }}" pacote\Fototeca.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup falhou ($LASTEXITCODE)" }
+          $instalador = "dist\Fototeca-Instalador-${{ steps.versao.outputs.versao }}.exe"
+          if (-not (Test-Path $instalador)) { throw "Instalador não gerado: $instalador" }
+          Write-Host "Instalador: $instalador ($([math]::Round((Get-Item $instalador).Length / 1MB, 1)) MB)"
+
+      - name: Publicar artefatos
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fototeca-${{ steps.versao.outputs.versao }}-Windows
+          path: |
+            dist/Fototeca.exe
+            dist/Fototeca-Instalador-*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Ver se a Release desta versão já existe
+        id: release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "v${{ steps.versao.outputs.versao }}" --repo $env:GITHUB_REPOSITORY 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { "existe=sim" >> $env:GITHUB_OUTPUT }
+          else { "existe=nao" >> $env:GITHUB_OUTPUT }
+
+      - name: Criar GitHub Release (se ainda não existe)
+        if: steps.release.outputs.existe == 'nao'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.versao.outputs.versao }}
+          name: Fototeca ${{ steps.versao.outputs.versao }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/Fototeca-Instalador-*.exe
+            dist/Fototeca.exe

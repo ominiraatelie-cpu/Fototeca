@@ -42,6 +42,7 @@ quadro do meio; miniatura de vídeo é um ícone 🎬.
   (próximo, próximo, concluir) — sem Python, sem conta. Primeira abertura
   pergunta a pasta das fotos e a das duplicadas e já começa a varredura.
   Dados de cada pessoa em `%LOCALAPPDATA%\Fototeca`.
+  Versões novas saem nas Releases do repositório e chegam pelo botão Atualizar.
 - **Desenvolvimento:** `pip install -r requirements.txt` e `python app.py`
   (abre em `http://127.0.0.1:8765`).
 

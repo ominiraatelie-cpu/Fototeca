@@ -1,10 +1,10 @@
 ; Instalador da Fototeca — instalar e pronto, em qualquer PC Windows (64 bits),
 ; sem Python. Compilar com Inno Setup 6 depois de gerar dist\Fototeca.exe:
-;   ISCC.exe /DAppVersao=1.0.0 pacote\Fototeca.iss
+;   ISCC.exe /DAppVersao=1.0.1 pacote\Fototeca.iss
 ; Os modelos de rosto (YuNet/SFace) já vão dentro do Fototeca.exe (PyInstaller).
 #define AppNome "Fototeca"
 #ifndef AppVersao
-  #define AppVersao "1.0.0"
+  #define AppVersao "1.0.1"
 #endif
 
 [Setup]
@@ -29,6 +29,8 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayName={#AppNome} {#AppVersao}
+SetupIconFile=fototeca.ico
+UninstallDisplayIcon={app}\Fototeca.exe
 CloseApplications=yes
 
 [Languages]

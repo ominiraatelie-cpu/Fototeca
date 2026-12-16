@@ -1,8 +1,8 @@
 """Lançador da Fototeca instalada (atalho aponta para cá, via pythonw).
 
 Marca o modo instalado (dados em %LOCALAPPDATA%\\Fototeca\\dados, fora da
-pasta do programa, para atualizar por cima sem perder nada) e abre o
-navegador. Sem janela de console.
+pasta do programa, para atualizar por cima sem perder nada) e abre a
+janela própria do programa (pywebview/WebView2). Sem console, sem navegador.
 """
 import os
 import runpy

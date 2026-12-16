@@ -1,5 +1,5 @@
 #!/bin/bash
-# Gera o Fototeca-Instalador-1.0.0.exe a partir do Linux, sem GitHub e sem
+# Gera o Fototeca-Instalador-1.0.1.exe a partir do Linux, sem GitHub e sem
 # máquina Windows: Python embutido oficial (win-amd64) + rodas Windows das
 # dependências + código/modelos, num autoextraível 7-Zip (7zSD.sfx do
 # LZMA SDK oficial) que roda instalar.bat.
@@ -39,7 +39,7 @@ printf 'python312.zip\n.\nLib\\site-packages\n..\n\nimport site\n' \
   > "$B/payload/programa/python/python312._pth"
 cat > "$B/sfx-config.txt" <<'EOF'
 ;!@Install@!UTF-8!
-Title="Fototeca 1.0.0"
+Title="Fototeca 1.0.1"
 BeginPrompt="Instalar a Fototeca neste PC?\n\nEla fica na sua pasta de usuário (sem pedir senha de administrador), com atalho na área de trabalho e no menu Iniciar.\nSuas fotos não saem daqui: tudo roda neste PC."
 Progress="yes"
 ExecuteFile="instalar.bat"
@@ -48,7 +48,7 @@ EOF
 (cd "$B/payload" && ../sete-zip/7zz a -t7z -mx=9 -m0=BCJ2 -m1=LZMA2:d=64m:fb=273 \
   -ms=on -mmt=on ../payload.7z instalar.bat programa)
 cat "$B/sfx/bin/7zSD.sfx" "$B/sfx-config.txt" "$B/payload.7z" \
-  > Fototeca-Instalador-1.0.0.exe
-"$B/sete-zip/7zz" t Fototeca-Instalador-1.0.0.exe
-sha256sum Fototeca-Instalador-1.0.0.exe
-ls -la Fototeca-Instalador-1.0.0.exe
+  > Fototeca-Instalador-1.0.1.exe
+"$B/sete-zip/7zz" t Fototeca-Instalador-1.0.1.exe
+sha256sum Fototeca-Instalador-1.0.1.exe
+ls -la Fototeca-Instalador-1.0.1.exe

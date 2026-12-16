@@ -1,8 +1,10 @@
-# Fototeca — v1.0.0
+# Fototeca — v1.0.1
 
 Programa de PC (Windows) que organiza a fototeca da família **sem mandar
 nenhuma foto para a internet**: tudo roda local, em `127.0.0.1`, no PC de
-quem usa. Junção do Memora (cara simples, tela Pessoas) + ideias do Immich
+quem usa, em **janela própria de programa**
+(pywebview/WebView2 no Windows — sem abas nem barra de endereço; se a
+janela nativa falhar num PC, abre no navegador como reserva). Junção do Memora (cara simples, tela Pessoas) + ideias do Immich
 + ideias da Su (Duplicadas estilo Tinder, busca por idade, quarentena
 reversível).
 
@@ -38,13 +40,13 @@ quadro do meio; miniatura de vídeo é um ícone 🎬.
 
 ## Como rodar
 
-- **Usuária final:** instalador `Fototeca-Instalador-1.0.0.exe`
+- **Usuária final:** instalador `Fototeca-Instalador-1.0.1.exe`
   (próximo, próximo, concluir) — sem Python, sem conta. Primeira abertura
   pergunta a pasta das fotos e a das duplicadas e já começa a varredura.
   Dados de cada pessoa em `%LOCALAPPDATA%\Fototeca`.
   Versões novas saem nas Releases do repositório e chegam pelo botão Atualizar.
-- **Desenvolvimento:** `pip install -r requirements.txt` e `python app.py`
-  (abre em `http://127.0.0.1:8765`).
+- **Desenvolvimento:** `pip install -r requirements.txt` e `python app.py --abrir`
+  (janela própria; sem `--abrir`, só o servidor local em `http://127.0.0.1:8765`).
 
 ## Gerar o instalador
 

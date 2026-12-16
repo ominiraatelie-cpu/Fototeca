@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Fototeca — v1.0
+Fototeca — v1.0.1
 
 Programa de PC (Windows) que organiza a fototeca da família sem mandar
 nenhuma foto para a internet: roda só em 127.0.0.1, no PC de quem usa.
@@ -27,7 +27,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 # pasta do usuário (%LOCALAPPDATA%\Fototeca no Windows), para o programa
 # funcionar em qualquer PC só instalando, sem Python nem Docker.
 EMPACOTADO = getattr(sys, "frozen", False) or os.environ.get("FOTOTECA_INSTALADO") == "1"
-VERSAO = "1.0.0"
+VERSAO = "1.0.1"
 # Fonte do botão Atualizar: GitHub Releases do repositório da Fototeca.
 # Se o repositório for privado, a API sem login não enxerga as releases e
 # o botão avisa com honestidade (ver RELATORIO). Dá para trocar pela
@@ -52,6 +52,12 @@ try:
     TEM_PIL = True
 except Exception:
     TEM_PIL = False
+
+# Janela própria do programa (pywebview/WebView2 no Windows). O servidor
+# local continua por dentro, mas a pessoa vê só a janela "Fototeca" —
+# sem abas nem barra de endereço de navegador (pedido da Su, 16/12/2026).
+JANELA = None          # janela nativa, quando aberta
+MODO_JANELA = "servidor"  # nativa | navegador | servidor (sem abrir nada)
 
 try:
     from rostos import MotorRostos
@@ -543,7 +549,20 @@ def intervalo_idade(nascimento: str, meses: int) -> dict:
 
 
 def escolher_pasta():
-    """Abre o seletor de pasta do sistema. Retorna (pasta_ou_None, erro_ou_None)."""
+    """Abre o seletor de pasta do sistema. Retorna (pasta_ou_None, erro_ou_None).
+
+    Dentro da janela própria, usa o diálogo dela (fica na frente, modal);
+    fora dela, tkinter; no instalador embutido (sem tkinter), PowerShell.
+    """
+    if JANELA is not None:
+        try:
+            import webview
+            resultado = JANELA.create_file_dialog(webview.FOLDER_DIALOG)
+            if resultado:
+                return str(resultado[0]), None
+            return None, None  # pessoa cancelou
+        except Exception:
+            pass  # cai para os seletores abaixo
     try:
         import tkinter as tk
         from tkinter import filedialog
@@ -598,6 +617,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(corpo)
         elif url.path == "/api/saude":
             self._json({"ok": True, "versao": VERSAO, "pillow": TEM_PIL,
+                        "janela": MODO_JANELA,
                         "rostos": bool(MOTOR and MOTOR.disponivel())})
         elif url.path == "/api/varrer":
             pasta = unquote(qs.get("pasta", [""])[0])
@@ -790,9 +810,39 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"erro": "não encontrado"}, 404)
 
 
+def abrir_janela_nativa(endereco: str) -> bool:
+    """Abre a janela própria do programa (pywebview; no Windows, WebView2,
+    que já vem no Windows 10/11). Retorna True se a janela abriu e fechou
+    normalmente; False se não deu (aí quem chama cai para o navegador)."""
+    global JANELA, MODO_JANELA
+    try:
+        import webview
+    except Exception:
+        return False
+    try:
+        JANELA = webview.create_window(
+            "Fototeca", endereco, width=1440, height=900,
+            min_size=(1024, 640))
+        MODO_JANELA = "nativa"
+        icone = BASE / "fototeca.ico"
+        opcoes = {}
+        if sys.platform.startswith("win"):
+            opcoes["gui"] = "edgechromium"  # WebView2, sem navegador visível
+        if icone.is_file():
+            opcoes["icon"] = str(icone)
+        webview.start(**opcoes)
+        return True
+    except Exception:
+        JANELA = None
+        MODO_JANELA = "servidor"
+        return False
+
+
 def main():
+    global MODO_JANELA
     porta = int(os.environ.get("PORTA", "8765"))
     # Se a porta estiver ocupada (já aberto), usa a próxima livre
+    servidor = None
     for tentativa in range(porta, porta + 20):
         try:
             servidor = ThreadingHTTPServer(("127.0.0.1", tentativa), Handler)
@@ -800,11 +850,26 @@ def main():
             break
         except OSError:
             continue
+    if servidor is None:
+        raise SystemExit("Não consegui abrir uma porta local para a Fototeca.")
     endereco = f"http://127.0.0.1:{porta}"
-    print(f"Fototeca rodando em {endereco}")
+    print(f"Fototeca {VERSAO} rodando em {endereco} (só neste PC)")
     print("Varredura somente leitura. Mover/apagar só nas Duplicadas, com a sua decisão.")
-    if EMPACOTADO or "--abrir" in sys.argv:
+    abrir = EMPACOTADO or "--abrir" in sys.argv
+    if abrir and os.environ.get("FOTOTECA_SEM_JANELA") != "1":
+        # Servidor numa thread; a janela própria manda no programa:
+        # fechou a janela, o programa fecha junto.
+        import threading
+        threading.Thread(target=servidor.serve_forever, daemon=True).start()
+        if abrir_janela_nativa(endereco):
+            servidor.shutdown()
+            return
+        # Fallback honesto: sem janela nativa neste PC, abre no navegador
+        # (melhor abrir assim do que não abrir).
+        MODO_JANELA = "navegador"
         webbrowser.open(endereco)
+        threading.Event().wait()  # servidor já roda na thread; espera aqui
+        return
     servidor.serve_forever()
 
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Fototeca — v1.0.10
+Fototeca — v1.0.11
 
 Programa de PC (Windows) que organiza a fototeca da família sem mandar
 nenhuma foto para a internet: roda só em 127.0.0.1, no PC de quem usa.
@@ -31,7 +31,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 # pasta do usuário (%LOCALAPPDATA%\Fototeca no Windows), para o programa
 # funcionar em qualquer PC só instalando, sem Python nem Docker.
 EMPACOTADO = getattr(sys, "frozen", False) or os.environ.get("FOTOTECA_INSTALADO") == "1"
-VERSAO = "1.0.10"
+VERSAO = "1.0.11"
 # Fonte do botão Atualizar: GitHub Releases do repositório da Fototeca.
 # Se o repositório for privado, a API sem login não enxerga as releases e
 # o botão avisa com honestidade (ver RELATORIO). Dá para trocar pela
@@ -545,6 +545,14 @@ def ler_config() -> dict:
 
 def salvar_config(novos: dict) -> dict:
     config = ler_config()
+    novos = dict(novos)
+    if "secoes_ocultas" in novos:
+        # estado das setinhas de ocultar/mostrar: só chave->True,
+        # com teto, pra config não virar depósito
+        bruto = novos["secoes_ocultas"]
+        novos["secoes_ocultas"] = {
+            str(k)[:80]: True for k, v in list(bruto.items())[:500] if v
+        } if isinstance(bruto, dict) else {}
     config.update({k: v for k, v in novos.items() if v is not None})
     (DADOS / "config.json").write_text(
         json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")

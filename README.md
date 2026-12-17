@@ -1,4 +1,4 @@
-# Fototeca — v1.0.10
+# Fototeca — v1.0.11
 
 Programa de PC (Windows) que organiza a fototeca da família **sem mandar
 nenhuma foto para a internet**: tudo roda local, em `127.0.0.1`, no PC de
@@ -34,6 +34,11 @@ reversível).
   com manifesto de origem/destino, **Restaurar tudo** e
   **Apagar tudo de uma vez** só do que o programa moveu e registrou.
   Nada é apagado sem a revisão final da usuária.
+- **Setinha de ocultar/mostrar** em cada bloco grande (Pessoas, Pra
+  revisar, Fotos da pessoa, cada mês da Biblioteca, cada ano da Linha
+  do tempo, resultados): título com nome e contagem continua visível
+  quando oculto, e o estado é lembrado ao fechar/abrir. Biblioteca e
+  Linha do tempo ocultam/mostram todos os meses/anos de uma vez.
 - **Botão Atualizar**: consulta as Releases do GitHub
   (`ominiraatelie-cpu/fototeca`) e oferece o instalador novo para instalar
   por cima, sem perder índice, nomes nem decisões.
@@ -45,7 +50,7 @@ quadro do meio; miniatura de vídeo é um ícone 🎬.
 
 ## Como rodar
 
-- **Usuária final:** instalador `Fototeca-Instalador-1.0.10.exe`
+- **Usuária final:** instalador `Fototeca-Instalador-1.0.11.exe`
   (próximo, próximo, concluir) — sem Python, sem conta. Primeira abertura
   pergunta a pasta das fotos e a das duplicadas e já começa a varredura.
   Dados de cada pessoa em `%LOCALAPPDATA%\Fototeca`.

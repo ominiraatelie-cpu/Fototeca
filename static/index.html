@@ -39,6 +39,20 @@
   .cartao .rot{color:var(--muted);font-size:13.5px;margin-top:3px;line-height:1.4}
   .cartao .icone{font-size:22px;margin-bottom:8px}
   h2{font-size:20px;margin:8px 0 14px}
+  /* setinha de ocultar/mostrar seção (pedido da Su: as abas ficam
+     enormes e rolar até embaixo é ruim) */
+  .secao{margin-bottom:22px}
+  .secao-cab{display:flex;align-items:center;gap:10px;width:100%;text-align:left;
+    background:var(--painel);border:1px solid var(--borda);border-radius:12px;
+    color:var(--texto);padding:11px 14px;cursor:pointer;font-size:16px}
+  .secao-cab:hover{border-color:var(--azul)}
+  .secao-cab .seta{font-size:15px;color:var(--azul);width:18px;text-align:center;flex:none}
+  .secao-cab .secao-titulo{font-weight:800}
+  .secao-cab .secao-conta{color:var(--muted);font-size:13.5px}
+  .secao-cab .secao-acao{margin-left:auto;color:var(--azul);font-weight:700;font-size:13.5px;flex:none}
+  .secao-corpo{padding-top:14px}
+  .secao.oculta .secao-corpo{display:none}
+  .secao.oculta{margin-bottom:10px}
   .pessoas{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:20px 14px}
   .pessoa{text-align:center;cursor:pointer;border-radius:16px;padding:6px 2px}
   .pessoa.selecionada{outline:3px solid var(--azul);outline-offset:2px}
@@ -159,7 +173,7 @@
     </nav>
     <div class="rodape-menu">
       <button class="btn" id="btn-atualizar" style="width:100%;margin-bottom:10px">🔄 Atualizar</button>
-      <div id="atualizar-status">Versão 1.0.10<br>
+      <div id="atualizar-status">Versão 1.0.11<br>
       Varredura somente leitura: nada é movido nem apagado sem a sua decisão.</div>
     </div>
   </aside>
@@ -181,27 +195,32 @@
         <div class="cartao" data-ir="tinder"><div class="icone">💘</div><div class="num" id="cartao-fila">—</div><div class="rot">grupos parecidos esperando decisão</div></div>
         <div class="cartao" data-ir="quarentena"><div class="icone">📦</div><div class="num" id="inicio-quarentena">—</div><div class="rot">arquivos na quarentena, reversíveis</div></div>
       </div>
-      <h2>Ordem do trabalho</h2>
+      <div class="secao" data-secao="inicio-ordem"><button type="button" class="secao-cab" data-ocultar="inicio-ordem" aria-expanded="true" aria-controls="secao-corpo-inicio-ordem" title="Ocultar ou mostrar: Ordem do trabalho"><span class="seta" aria-hidden="true">▾</span><span class="secao-titulo">Ordem do trabalho</span><span class="secao-conta"></span><span class="secao-acao">Ocultar</span></button>
+      <div class="secao-corpo" id="secao-corpo-inicio-ordem">
       <div class="cartoes" style="grid-template-columns:repeat(3,1fr)">
         <div class="cartao" data-ir="varredura"><div class="icone">1️⃣</div><div class="num" style="font-size:20px">Varredura</div><div class="rot">Acha todas as fotos e vídeos e monta o índice, sem mexer em nada</div></div>
         <div class="cartao" data-ir="pessoas"><div class="icone">2️⃣</div><div class="num" style="font-size:20px">Rostos</div><div class="rot">Detecta e agrupa todos os rostinhos por pessoa</div></div>
         <div class="cartao" data-ir="tinder"><div class="icone">3️⃣</div><div class="num" style="font-size:20px">Organizar</div><div class="rot">Nomear, juntar fases, Duplicadas e buscar por idade</div></div>
-      </div>
-      <h2>Jeitos de achar uma foto</h2>
+      </div></div></div>
+      <div class="secao" data-secao="inicio-jeitos"><button type="button" class="secao-cab" data-ocultar="inicio-jeitos" aria-expanded="true" aria-controls="secao-corpo-inicio-jeitos" title="Ocultar ou mostrar: Jeitos de achar uma foto"><span class="seta" aria-hidden="true">▾</span><span class="secao-titulo">Jeitos de achar uma foto</span><span class="secao-conta"></span><span class="secao-acao">Ocultar</span></button>
+      <div class="secao-corpo" id="secao-corpo-inicio-jeitos">
       <div class="cartoes" style="grid-template-columns:repeat(3,1fr)">
         <div class="cartao" data-ir="buscar"><div class="icone">👶</div><div class="num" style="font-size:20px">Por idade</div><div class="rot">Pessoa + meses, cruzando rostinho e data da foto</div></div>
         <div class="cartao" data-ir="porfoto"><div class="icone">🤳</div><div class="num" style="font-size:20px">Por foto</div><div class="rot">Mostra uma foto e acha todas daquela pessoa</div></div>
         <div class="cartao" data-ir="biblioteca"><div class="icone">📅</div><div class="num" style="font-size:20px">Por mês e ano</div><div class="rot">A linha do tempo da família, sem caçar pasta</div></div>
-      </div>
-      <h2>Últimas fotos</h2>
-      <div class="grade" id="grade-inicio"></div>
+      </div></div></div>
+      <div class="secao" data-secao="inicio-ultimas"><button type="button" class="secao-cab" data-ocultar="inicio-ultimas" aria-expanded="true" aria-controls="secao-corpo-inicio-ultimas" title="Ocultar ou mostrar: Últimas fotos"><span class="seta" aria-hidden="true">▾</span><span class="secao-titulo">Últimas fotos</span><span class="secao-conta" id="inicio-ultimas-conta"></span><span class="secao-acao">Ocultar</span></button>
+      <div class="secao-corpo" id="secao-corpo-inicio-ultimas">
+      <div class="grade" id="grade-inicio"></div></div></div>
     </section>
 
     <!-- RESULTADOS DA BUSCA -->
     <section class="tela" id="tela-resultados">
       <h1>Busca</h1>
       <p class="sub" id="resultados-sub"></p>
-      <div class="grade" id="grade-resultados"></div>
+      <div class="secao" data-secao="busca-resultados"><button type="button" class="secao-cab" data-ocultar="busca-resultados" aria-expanded="true" aria-controls="secao-corpo-busca-resultados" title="Ocultar ou mostrar: Resultados da busca"><span class="seta" aria-hidden="true">▾</span><span class="secao-titulo">Resultados da busca</span><span class="secao-conta" id="busca-resultados-conta"></span><span class="secao-acao">Ocultar</span></button>
+      <div class="secao-corpo" id="secao-corpo-busca-resultados">
+      <div class="grade" id="grade-resultados"></div></div></div>
     </section>
 
     <!-- PESSOAS -->
@@ -212,15 +231,19 @@
         <button class="btn sec" id="juntar-fases">🧩 Juntar fases da mesma pessoa</button>
         <span id="juntar-status" style="color:var(--muted)">A mesma pessoa em fases diferentes pode virar dois rostinhos — junta os dois e vira uma só.</span>
       </div>
+      <div class="secao" data-secao="pessoas-principais"><button type="button" class="secao-cab" data-ocultar="pessoas-principais" aria-expanded="true" aria-controls="secao-corpo-pessoas-principais" title="Ocultar ou mostrar: Pessoas encontradas"><span class="seta" aria-hidden="true">▾</span><span class="secao-titulo">Pessoas encontradas</span><span class="secao-conta" id="pessoas-conta"></span><span class="secao-acao">Ocultar</span></button>
+      <div class="secao-corpo" id="secao-corpo-pessoas-principais">
       <div class="pessoas" id="grade-pessoas"></div>
       <div class="linha" style="margin-top:20px">
         <button class="btn sec" id="pessoas-todos" style="display:none">Mostrar todos</button>
         <span id="pessoas-todos-txt" style="color:var(--muted)"></span>
-      </div>
-      <div id="revisao-bloco" style="display:none;margin-top:34px">
-        <h2>🧺 Pra revisar</h2>
+      </div></div></div>
+      <div id="revisao-bloco" style="display:none">
+        <div class="secao" data-secao="pessoas-revisao"><button type="button" class="secao-cab" data-ocultar="pessoas-revisao" aria-expanded="true" aria-controls="secao-corpo-pessoas-revisao" title="Ocultar ou mostrar: 🧺 Pra revisar"><span class="seta" aria-hidden="true">▾</span><span class="secao-titulo">🧺 Pra revisar</span><span class="secao-conta" id="revisao-conta"></span><span class="secao-acao">Ocultar</span></button>
+        <div class="secao-corpo" id="secao-corpo-pessoas-revisao">
         <p class="sub" style="margin-bottom:14px">Rostinhos que você tirou de um grupo com <b>Não é ela</b>. Eles nunca voltam pra aquela pessoa sozinhos. Clica num grupo pra ver as fotos, ou usa <b>Juntar fases</b> pra juntar com a pessoa certa.</p>
         <div class="pessoas" id="grade-revisao"></div>
+        </div></div>
       </div>
     </section>
 
@@ -246,27 +269,32 @@
           </div>
         </div>
       </div>
-      <div class="linha" style="margin-top:24px;justify-content:space-between">
-        <h2 style="margin:0">Fotos</h2>
+      <div class="linha" style="margin:24px 0 10px;justify-content:flex-end">
         <button class="btn sec" id="mostrar-rostinho" aria-pressed="true">🎯 Mostrar rostinho: ligado</button>
       </div>
-      <p class="sub" style="margin:8px 0 14px">O anel rosa marca onde essa pessoa está em cada foto. Foto misturada no grupo? <b>Não é ela</b> tira o rostinho daqui (vai pra <b>Pra revisar</b> e nunca volta sozinho); <b>Não é rosto</b> some com falso positivo, tipo umbigo. Clica numa foto pra ver grande.</p>
-      <div class="grade" id="grade-pessoa"></div>
+      <div class="secao" data-secao="pessoa-fotos"><button type="button" class="secao-cab" data-ocultar="pessoa-fotos" aria-expanded="true" aria-controls="secao-corpo-pessoa-fotos" title="Ocultar ou mostrar: Fotos da pessoa"><span class="seta" aria-hidden="true">▾</span><span class="secao-titulo">Fotos da pessoa</span><span class="secao-conta" id="pessoa-fotos-conta"></span><span class="secao-acao">Ocultar</span></button>
+      <div class="secao-corpo" id="secao-corpo-pessoa-fotos">
+      <p class="sub" style="margin:0 0 14px">O anel rosa marca onde essa pessoa está em cada foto. Foto misturada no grupo? <b>Não é ela</b> tira o rostinho daqui (vai pra <b>Pra revisar</b> e nunca volta sozinho); <b>Não é rosto</b> some com falso positivo, tipo umbigo. Clica numa foto pra ver grande.</p>
+      <div class="grade" id="grade-pessoa"></div></div></div>
     </section>
 
     <!-- PETS -->
     <section class="tela" id="tela-pets">
       <h1>Pets</h1>
       <p class="sub">Quem você marcou como pet sai de Pessoas e mora aqui. Clica para ver as fotos e dar nome.</p>
-      <div class="pessoas" id="grade-pets"></div>
+      <div class="secao" data-secao="pets"><button type="button" class="secao-cab" data-ocultar="pets" aria-expanded="true" aria-controls="secao-corpo-pets" title="Ocultar ou mostrar: Pets encontrados"><span class="seta" aria-hidden="true">▾</span><span class="secao-titulo">Pets encontrados</span><span class="secao-conta" id="pets-conta"></span><span class="secao-acao">Ocultar</span></button>
+      <div class="secao-corpo" id="secao-corpo-pets">
+      <div class="pessoas" id="grade-pets"></div></div></div>
     </section>
 
     <!-- LINHA DO TEMPO -->
     <section class="tela" id="tela-linha">
       <h1>Linha do tempo</h1>
       <p class="sub">As fotos de uma pessoa, ano a ano.</p>
-      <div class="linha" style="margin-bottom:8px">
+      <div class="linha" style="margin-bottom:14px">
         <select class="campo" id="linha-pessoa" style="min-width:240px"></select>
+        <button class="btn sec" data-ocultar-todos="linha-">▸ Ocultar todos os anos</button>
+        <button class="btn sec" data-mostrar-todos="linha-">▾ Mostrar todos os anos</button>
       </div>
       <div id="linha-conteudo"></div>
     </section>
@@ -274,7 +302,11 @@
     <!-- BIBLIOTECA -->
     <section class="tela" id="tela-biblioteca">
       <h1>Biblioteca</h1>
-      <p class="sub">Tudo que a varredura achou, por mês. Foto sem data certa entra pelo mês do arquivo, marcada.</p>
+      <p class="sub">Tudo que a varredura achou, por mês. Foto sem data certa entra pelo mês do arquivo, marcada. A setinha de cada mês oculta ou mostra aquele mês.</p>
+      <div class="linha" style="margin-bottom:14px">
+        <button class="btn sec" data-ocultar-todos="biblioteca-">▸ Ocultar todos os meses</button>
+        <button class="btn sec" data-mostrar-todos="biblioteca-">▾ Mostrar todos os meses</button>
+      </div>
       <div id="grade-biblioteca"></div>
     </section>
 
@@ -293,9 +325,12 @@
         Foto sem data confiável aparece separada, em “sem data certa” — nunca some,
         nunca entra na idade errada.
       </div>
-      <div class="grade" id="idade-grade"></div>
-      <h2 id="idade-semdata-titulo" style="display:none;margin-top:24px">Sem data certa</h2>
-      <div class="grade" id="idade-semdata"></div>
+      <div class="secao" data-secao="idade-resultados"><button type="button" class="secao-cab" data-ocultar="idade-resultados" aria-expanded="true" aria-controls="secao-corpo-idade-resultados" title="Ocultar ou mostrar: Fotos dessa idade"><span class="seta" aria-hidden="true">▾</span><span class="secao-titulo">Fotos dessa idade</span><span class="secao-conta" id="idade-conta"></span><span class="secao-acao">Ocultar</span></button>
+      <div class="secao-corpo" id="secao-corpo-idade-resultados">
+      <div class="grade" id="idade-grade"></div></div></div>
+      <div class="secao" data-secao="idade-sem-data" id="idade-semdata-bloco" style="display:none"><button type="button" class="secao-cab" data-ocultar="idade-sem-data" aria-expanded="true" aria-controls="secao-corpo-idade-sem-data" title="Ocultar ou mostrar: Sem data certa"><span class="seta" aria-hidden="true">▾</span><span class="secao-titulo">Sem data certa</span><span class="secao-conta" id="idade-semdata-conta"></span><span class="secao-acao">Ocultar</span></button>
+      <div class="secao-corpo" id="secao-corpo-idade-sem-data">
+      <div class="grade" id="idade-semdata"></div></div></div>
     </section>
 
     <!-- ACHAR POR FOTO -->
@@ -321,7 +356,9 @@
           <div class="aviso" id="porfoto-aviso">O programa lê o rostinho da foto de referência <b>aqui no seu PC</b>,
             compara com todos os rostos já indexados e mostra as fotos encontradas, da mais parecida para a menos.
             Nada é enviado para a internet.</div>
-          <div class="grade" id="porfoto-grade"></div>
+          <div class="secao" data-secao="porfoto-resultados"><button type="button" class="secao-cab" data-ocultar="porfoto-resultados" aria-expanded="true" aria-controls="secao-corpo-porfoto-resultados" title="Ocultar ou mostrar: Fotos encontradas"><span class="seta" aria-hidden="true">▾</span><span class="secao-titulo">Fotos encontradas</span><span class="secao-conta" id="porfoto-conta"></span><span class="secao-acao">Ocultar</span></button>
+          <div class="secao-corpo" id="secao-corpo-porfoto-resultados">
+          <div class="grade" id="porfoto-grade"></div></div></div>
         </div>
       </div>
     </section>
@@ -332,12 +369,14 @@
       <p class="sub">Primeiro momento do programa: varrer tudo e achar todos os rostos. Organizar vem depois. A pasta OMINIRA fica fora, sempre; nada é movido nem apagado na varredura.</p>
       <div class="grupo" style="margin-bottom:18px">
         <div class="cab"><span>Etapas</span><span id="rostos-status-txt" style="color:var(--muted)"></span></div>
+        <div class="secao" data-secao="varredura-etapas" style="margin-bottom:4px"><button type="button" class="secao-cab" data-ocultar="varredura-etapas" aria-expanded="true" aria-controls="secao-corpo-varredura-etapas" title="Ocultar ou mostrar: Como a varredura funciona"><span class="seta" aria-hidden="true">▾</span><span class="secao-titulo">Como a varredura funciona</span><span class="secao-conta"></span><span class="secao-acao">Ocultar</span></button>
+        <div class="secao-corpo" id="secao-corpo-varredura-etapas">
         <ul>
           <li>1. Achar fotos e vídeos e montar o índice (somente leitura)</li>
           <li>2. Ler data, tamanho e resolução de cada foto</li>
           <li>3. Detectar todos os rostinhos e agrupar por pessoa</li>
           <li>4. Só então organizar: nomear, juntar fases, Duplicadas</li>
-        </ul>
+        </ul></div></div>
         <div class="barra azul" style="margin:14px 0 10px"><div id="rostos-barra" style="width:0%"></div></div>
         <div class="linha">
           <button class="btn sec" id="rostos-iniciar">👥 Procurar rostinhos</button>
@@ -371,10 +410,13 @@
         </div>
         <div id="tinder-stats"></div>
       </div>
-      <div class="aviso"><b>Clicou “Fica a A”, e a B?</b> Ela sai da fila e fica marcada como perdedora.
+      <div class="secao" data-secao="duplicadas-como-funciona" style="margin-top:16px"><button type="button" class="secao-cab" data-ocultar="duplicadas-como-funciona" aria-expanded="true" aria-controls="secao-corpo-duplicadas-como-funciona" title="Ocultar ou mostrar: Como funciona a decisão"><span class="seta" aria-hidden="true">▾</span><span class="secao-titulo">Como funciona a decisão</span><span class="secao-conta"></span><span class="secao-acao">Ocultar</span></button>
+      <div class="secao-corpo" id="secao-corpo-duplicadas-como-funciona">
+      <div class="aviso" style="margin:0"><b>Clicou “Fica a A”, e a B?</b> Ela sai da fila e fica marcada como perdedora.
         Ao aplicar as decisões, a B é <b>movida para a sua pasta de duplicadas</b>, guardando o caminho de origem
         para desfazer e devolver ao lugar exato. Nada é apagado no clique: apagar de verdade e liberar o espaço
         só acontece na revisão final da quarentena, com a sua confirmação.</div>
+      </div></div>
     </section>
 
     <!-- QUARENTENA -->
@@ -398,9 +440,12 @@
         <button class="btn sec" id="quarentena-restaurar" disabled>↩ Restaurar tudo</button>
         <button class="btn" id="quarentena-apagar" disabled style="background:var(--rosa);color:#2b060d">🗑️ Apagar tudo de uma vez</button>
       </div>
-      <div class="aviso">O <b>Apagar tudo</b> apaga só o que o programa moveu para a FOTOTECA - DUPLICADAS e registrou —
+      <div class="secao" data-secao="quarentena-como-funciona" style="margin-top:16px"><button type="button" class="secao-cab" data-ocultar="quarentena-como-funciona" aria-expanded="true" aria-controls="secao-corpo-quarentena-como-funciona" title="Ocultar ou mostrar: Como funciona o Apagar tudo"><span class="seta" aria-hidden="true">▾</span><span class="secao-titulo">Como funciona o Apagar tudo</span><span class="secao-conta"></span><span class="secao-acao">Ocultar</span></button>
+      <div class="secao-corpo" id="secao-corpo-quarentena-como-funciona">
+      <div class="aviso" style="margin:0">O <b>Apagar tudo</b> apaga só o que o programa moveu para a FOTOTECA - DUPLICADAS e registrou —
         arquivo que você colocou lá na mão não é tocado. Antes de apagar, ele mostra quantos arquivos e
         quanto espaço libera, e pede sua confirmação. Depois de apagar, não tem desfazer.</div>
+      </div></div>
     </section>
   </main>
 </div>
@@ -460,6 +505,64 @@ function aplicarMostrarRostinho(){
   if(anel && anel.dataset.tem) anel.style.display = mostrarRostinho ? "" : "none";
 }
 function alternarRostinho(){ mostrarRostinho = !mostrarRostinho; aplicarMostrarRostinho(); }
+/* ---------- seções com setinha de ocultar/mostrar ----------
+   Pedido da Su (17/12/2026): as abas ficam enormes e rolar até
+   embaixo é ruim. Cada bloco grande ganha ▸/▾ com nome e contagem
+   no título; o estado fica guardado no config (sobrevive a
+   fechar/abrir/atualizar) e num espelho local pra abrir já certo. */
+let secoesOcultas = {};
+try{ secoesOcultas = JSON.parse(localStorage.getItem("fototeca-secoes-ocultas") || "{}"); }catch(e){}
+function salvarSecoesOcultas(){
+  try{ localStorage.setItem("fototeca-secoes-ocultas", JSON.stringify(secoesOcultas)); }catch(e){}
+  fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({secoes_ocultas:secoesOcultas})}).catch(()=>{});
+}
+function aplicarSecoes(raiz){
+  (raiz || document).querySelectorAll("[data-secao]").forEach(sec=>{
+    const chave = sec.dataset.secao, oculta = !!secoesOcultas[chave];
+    sec.classList.toggle("oculta", oculta);
+    const cab = sec.querySelector(":scope > .secao-cab");
+    if(!cab) return;
+    cab.setAttribute("aria-expanded", oculta ? "false" : "true");
+    const seta = cab.querySelector(".seta"), acao = cab.querySelector(".secao-acao");
+    if(seta) seta.textContent = oculta ? "▸" : "▾";
+    if(acao) acao.textContent = oculta ? "Mostrar" : "Ocultar";
+  });
+}
+function secaoHTML(chave, titulo, conta, conteudo){
+  return `<div class="secao" data-secao="${chave}">
+    <button type="button" class="secao-cab" data-ocultar="${chave}" aria-expanded="true"
+      aria-controls="secao-corpo-${chave}" title="Ocultar ou mostrar: ${esc(titulo)}">
+      <span class="seta" aria-hidden="true">▾</span>
+      <span class="secao-titulo">${esc(titulo)}</span>
+      <span class="secao-conta">${esc(conta)}</span>
+      <span class="secao-acao">Ocultar</span></button>
+    <div class="secao-corpo" id="secao-corpo-${chave}">${conteudo}</div></div>`;
+}
+function definirContaSecao(id, texto){
+  const el = document.getElementById(id); if(el) el.textContent = texto;
+}
+document.addEventListener("click", e=>{
+  const todos = e.target.closest("[data-ocultar-todos],[data-mostrar-todos]");
+  if(todos){
+    const prefixo = todos.dataset.ocultarTodos || todos.dataset.mostrarTodos;
+    const ocultar = todos.hasAttribute("data-ocultar-todos");
+    document.querySelectorAll("[data-secao]").forEach(sec=>{
+      if(sec.dataset.secao.startsWith(prefixo)){
+        if(ocultar) secoesOcultas[sec.dataset.secao] = true;
+        else delete secoesOcultas[sec.dataset.secao];
+      }
+    });
+    aplicarSecoes(); salvarSecoesOcultas();
+    return;
+  }
+  const cab = e.target.closest("[data-ocultar]");
+  if(!cab) return;
+  const chave = cab.dataset.ocultar;
+  if(secoesOcultas[chave]) delete secoesOcultas[chave];
+  else secoesOcultas[chave] = true;
+  aplicarSecoes(); salvarSecoesOcultas();
+});
 const capaURL = p => `/api/rosto?caminho=${encodeURIComponent(p.capa.caminho)}&x=${p.capa.caixa[0]}&y=${p.capa.caixa[1]}&w=${p.capa.caixa[2]}&h=${p.capa.caixa[3]}`;
 
 /* ---------- navegação ---------- */
@@ -484,6 +587,7 @@ $("#busca-topo").addEventListener("keydown", async e=>{
   if(m){ await carregarSelectIdade(m[1]); $("#idade-meses").value=m[2]; ir("buscar"); buscarIdade(); return; }
   const r = await fetch("/api/buscar?q="+encodeURIComponent(q)).then(r=>r.json());
   $("#resultados-sub").textContent = `${r.total} resultado(s) para “${q}” (nome, pasta ou pessoa nomeada).`;
+  definirContaSecao("busca-resultados-conta", `${r.total} resultado(s)`);
   $("#grade-resultados").innerHTML = r.itens.map(fotoHTML).join("") ||
     `<div class="aviso">Nada encontrado. Já rodou a varredura?</div>`;
   ir("resultados");
@@ -502,6 +606,8 @@ async function carregarInicio(){
       ? `pessoas encontradas · ${r.pessoas_com_nome} com nome`
       : "procurar rostinhos na varredura";
     $("#inicio-quarentena").textContent = r.quarentena;
+    definirContaSecao("inicio-ultimas-conta",
+      r.ultimas.length ? `${r.ultimas.length} foto(s)` : "");
     $("#grade-inicio").innerHTML = r.ultimas.map(fotoHTML).join("") ||
       `<div class="aviso">Nenhuma foto no índice ainda — começa pela <b>Varredura</b>.</div>`;
   }catch(e){}
@@ -532,6 +638,10 @@ function desenharPessoas(){
   const btn=$("#pessoas-todos");
   btn.style.display = grupinhos ? "" : "none";
   btn.textContent = mostrarTodos ? "Esconder grupinhos" : `Mostrar todos (+${fmtN(grupinhos)})`;
+  definirContaSecao("pessoas-conta",
+    `${fmtN(pessoasCache.length)} pessoa(s)`);
+  definirContaSecao("revisao-conta",
+    revisaoCache.length ? `${fmtN(revisaoCache.length)} grupo(s) · ${fmtN(revisaoCache.reduce((s,p)=>s+p.fotos,0))} foto(s)` : "");
   $("#revisao-bloco").style.display = revisaoCache.length ? "" : "none";
   $("#grade-revisao").innerHTML = revisaoCache.map(pessoaHTML).join("");
   document.querySelectorAll("#grade-revisao [data-pessoa]").forEach(el=>
@@ -596,6 +706,7 @@ async function abrirPessoa(id){
     || (pessoaAtual.tipo==="revisao" ? "Pra revisar" : "Sem nome ainda");
   $("#pessoa-e-pessoa").style.display = pessoaAtual.tipo==="revisao" ? "" : "none";
   $("#pessoa-sub").textContent = `${fmtN(pessoaAtual.fotos)} foto(s) · ${fmtN(pessoaAtual.rostos)} rostinho(s)`;
+  definirContaSecao("pessoa-fotos-conta", `${fmtN(pessoaAtual.fotos)} foto(s)`);
   $("#pessoa-nome").value = pessoaAtual.nome || "";
   $("#pessoa-nascimento").value = pessoaAtual.nascimento || "";
   $("#pessoa-status").textContent = "";
@@ -718,6 +829,7 @@ $("#pessoa-ignorar").onclick=()=>mudarTipo("ignorado","Pronto: não aparece mais
 /* ---------- pets ---------- */
 async function carregarPets(){
   const r = await fetch("/api/pessoas?tipo=pet").then(r=>r.json());
+  definirContaSecao("pets-conta", r.pessoas.length ? `${fmtN(r.pessoas.length)} pet(s)` : "");
   $("#grade-pets").innerHTML = r.pessoas.map(pessoaHTML).join("") ||
     `<div class="aviso">Nenhum pet ainda. Em Pessoas, clica no rostinho do bichinho e marca <b>“É um pet”</b>.</div>`;
   document.querySelectorAll("#grade-pets [data-pessoa]").forEach(el=>el.onclick=()=>abrirPessoa(el.dataset.pessoa));
@@ -743,8 +855,11 @@ async function desenharLinha(){
     (anos[ano] ||= []).push(f);
   }
   $("#linha-conteudo").innerHTML = Object.keys(anos).sort().reverse().map(ano=>
-    `<div class="mes">${ano} · ${anos[ano].length} foto(s)</div>
-     <div class="grade">${anos[ano].map(fotoHTML).join("")}</div>`).join("");
+    secaoHTML("linha-" + ano.replace(/[^0-9a-z]/gi, "-"),
+      ano === "sem data certa" ? "Sem data certa" : "Ano " + ano,
+      `${anos[ano].length} foto(s)`,
+      `<div class="grade">${anos[ano].map(fotoHTML).join("")}</div>`)).join("");
+  aplicarSecoes($("#linha-conteudo"));
 }
 $("#linha-pessoa").onchange = desenharLinha;
 
@@ -752,9 +867,11 @@ $("#linha-pessoa").onchange = desenharLinha;
 async function carregarBiblioteca(){
   const r = await fetch("/api/biblioteca").then(r=>r.json());
   $("#grade-biblioteca").innerHTML = r.meses.map(m=>
-    `<div class="mes">${nomeMes(m.mes)} · ${m.total} arquivo(s)</div>
-     <div class="grade">${m.itens.map(fotoHTML).join("")}</div>`).join("") ||
+    secaoHTML("biblioteca-" + m.mes, nomeMes(m.mes),
+      `${fmtN(m.total)} arquivo(s)`,
+      `<div class="grade">${m.itens.map(fotoHTML).join("")}</div>`)).join("") ||
     `<div class="aviso">Índice vazio — roda a <b>Varredura</b> primeiro.</div>`;
+  aplicarSecoes($("#grade-biblioteca"));
 }
 
 /* ---------- buscar por idade ---------- */
@@ -774,13 +891,16 @@ async function buscarIdade(){
   const caixa = $("#idade-resultado");
   if(!id){ caixa.innerHTML = "Nenhuma pessoa no índice ainda — varredura e rostinhos primeiro."; return; }
   const r = await fetch(`/api/idade-busca?pessoa=${encodeURIComponent(id)}&meses=${meses}`).then(r=>r.json());
-  if(r.erro){ caixa.innerHTML = `<b>${esc(r.erro)}</b>`; $("#idade-grade").innerHTML=""; return; }
+  if(r.erro){ caixa.innerHTML = `<b>${esc(r.erro)}</b>`; $("#idade-grade").innerHTML="";
+    definirContaSecao("idade-conta", ""); $("#idade-semdata-bloco").style.display="none"; return; }
   caixa.innerHTML = `<b>${esc(r.pessoa||"Pessoa")}, ${meses} meses</b> = fotos entre
     <b>${fmtData(r.intervalo.inicio)}</b> e <b>${fmtData(r.intervalo.fim_exclusivo)}</b> (sem contar o dia final).
     Encontrei <b>${r.fotos.length}</b> foto(s) dessa idade` +
     (r.sem_data_certa.length ? ` e <b>${r.sem_data_certa.length}</b> sem data certa, separadas aqui embaixo.` : ".");
+  definirContaSecao("idade-conta", `${r.fotos.length} foto(s)`);
   $("#idade-grade").innerHTML = r.fotos.map(fotoHTML).join("");
-  $("#idade-semdata-titulo").style.display = r.sem_data_certa.length ? "" : "none";
+  $("#idade-semdata-bloco").style.display = r.sem_data_certa.length ? "" : "none";
+  definirContaSecao("idade-semdata-conta", `${r.sem_data_certa.length} foto(s)`);
   $("#idade-semdata").innerHTML = r.sem_data_certa.map(fotoHTML).join("");
 }
 $("#idade-buscar").onclick = buscarIdade;
@@ -796,6 +916,7 @@ $("#porfoto-arquivo").onchange = async e=>{
   $("#porfoto-aviso").innerHTML = r.grupos.length
     ? `Parece ser: ${r.grupos.map(g=>`<b>${esc(g.nome||"sem nome ainda")}</b>`).join(", ")}. Fotos da mais parecida para a menos.`
     : "Não bateu com nenhum grupo nomeado, mas estas fotos têm o mesmo rostinho:";
+  definirContaSecao("porfoto-conta", `${r.fotos.length} foto(s)`);
   $("#porfoto-grade").innerHTML = r.fotos.map(fotoHTML).join("") ||
     `<div class="aviso">Nenhuma foto dessa pessoa no índice. Já procurou os rostinhos na varredura?</div>`;
 };
@@ -876,9 +997,16 @@ $("#varrer-btn").onclick = async ()=>{
         ${r.exatas.length?`<button class="btn sec" onclick="exatasEmLote()">📦 Exatas em lote para a quarentena</button>
         <span style="color:var(--muted)">Fica uma cópia de cada foto; as outras vão para a quarentena, reversível.</span>`:""}
       </div>
-      ${r.exatas.slice(0,20).map(grupo).join("")}
-      ${r.parecidas.slice(0,20).map(grupo).join("")}
+      ${r.exatas.length ? secaoHTML("varredura-exatas", "Grupos exatos",
+          `${r.exatas.length} grupo(s) · libera ${fmtMB(r.libera_exatas_bytes)}`,
+          r.exatas.slice(0,20).map(grupo).join("") +
+          (r.exatas.length>20 ? `<div class="aviso">Mostrando os 20 primeiros de ${r.exatas.length} grupos.</div>` : "")) : ""}
+      ${r.parecidas.length ? secaoHTML("varredura-parecidas", "Grupos parecidos",
+          `${r.parecidas.length} grupo(s) · libera até ${fmtMB(r.libera_parecidas_bytes)}`,
+          r.parecidas.slice(0,20).map(grupo).join("") +
+          (r.parecidas.length>20 ? `<div class="aviso">Mostrando os 20 primeiros de ${r.parecidas.length} grupos — a fila completa vai pras Duplicadas.</div>` : "")) : ""}
       ${!r.exatas.length && !r.parecidas.length ? `<div class="aviso">Nenhuma duplicada nem parecida nessa pasta. 🎉</div>`:""}`;
+    aplicarSecoes(saida);
     carregarInicio();
   } catch(e){
     saida.innerHTML = `<div class="aviso"><b>Não consegui:</b> ${esc(e.message||e)}</div>`;
@@ -920,7 +1048,8 @@ function itemReal(i){
 
 /* ---------- duplicadas ---------- */
 let fila = [], pos = 0, liberado = 0, duas = 0, historico = [], decisoes = 0, perdedoras = [];
-function reiniciarTinder(){ pos=0; liberado=0; duas=0; historico=[]; decisoes=0; perdedoras=[]; desenharTinder(); }
+function reiniciarTinder(){ pos=0; liberado=0; duas=0; historico=[]; decisoes=0; perdedoras=[]; aplicarSecoes();
+desenharTinder(); }
 function candidata(p, letra){
   return `<div class="candidata"><div class="img"><img src="${p.img}" alt="">
     <span class="etiqueta">${esc(p.etiqueta)}</span><div class="letra">${letra}</div></div>
@@ -1073,6 +1202,9 @@ document.querySelectorAll("[data-escolher]").forEach(btn=>{
 });
 if(new URLSearchParams(location.search).has("assistente")) $("#assistente").style.display="flex";
 fetch("/api/config").then(r=>r.json()).then(cfg=>{
+  if(cfg.secoes_ocultas && typeof cfg.secoes_ocultas==="object"){
+    secoesOcultas = cfg.secoes_ocultas; aplicarSecoes();
+  }
   if(cfg.pasta_fotos) $("#varrer-pasta").value=cfg.pasta_fotos;
   if(cfg.pasta_duplicadas) $("#quarentena-pasta").value=cfg.pasta_duplicadas;
   if(!cfg.pasta_fotos || !cfg.pasta_duplicadas){

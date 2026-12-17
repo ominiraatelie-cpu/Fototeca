@@ -1,10 +1,10 @@
 ; Instalador da Fototeca — instalar e pronto, em qualquer PC Windows (64 bits),
 ; sem Python. Compilar com Inno Setup 6 depois de gerar dist\Fototeca.exe:
-;   ISCC.exe /DAppVersao=1.0.4 pacote\Fototeca.iss
+;   ISCC.exe /DAppVersao=1.0.5 pacote\Fototeca.iss
 ; Os modelos de rosto (YuNet/SFace) já vão dentro do Fototeca.exe (PyInstaller).
 #define AppNome "Fototeca"
 #ifndef AppVersao
-  #define AppVersao "1.0.4"
+  #define AppVersao "1.0.5"
 #endif
 
 [Setup]
@@ -31,7 +31,12 @@ ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayName={#AppNome} {#AppVersao}
 SetupIconFile=fototeca.ico
 UninstallDisplayIcon={app}\fototeca.ico
-CloseApplications=yes
+; Atualizar com o programa aberto tem que funcionar (erro da Su em
+; 17/12/2026: DeleteFile código 5). Restart Manager força o fechamento
+; só da Fototeca; o [Code] abaixo encerra qualquer resíduo antes de copiar.
+CloseApplications=force
+CloseApplicationsFilter=Fototeca.exe
+RestartApplications=no
 
 [Languages]
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
@@ -54,3 +59,27 @@ Name: "{autodesktop}\{#AppNome}"; Filename: "{app}\Fototeca.exe"; IconFilename: 
 
 [Run]
 Filename: "{app}\Fototeca.exe"; Description: "Abrir a Fototeca agora"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure FecharFototecaAberta;
+var
+  Codigo: Integer;
+begin
+  { Encerra a Fototeca aberta/resíduo antes de substituir o .exe.
+    O instalador tem outro nome, então nunca se mata. }
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM Fototeca.exe /F',
+    '', SW_HIDE, ewWaitUntilTerminated, Codigo);
+  Sleep(1000);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  FecharFototecaAberta;
+  Result := '';
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  FecharFototecaAberta;
+  Result := True;
+end;

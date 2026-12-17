@@ -140,7 +140,7 @@
     </nav>
     <div class="rodape-menu">
       <button class="btn" id="btn-atualizar" style="width:100%;margin-bottom:10px">🔄 Atualizar</button>
-      <div id="atualizar-status">Versão 1.0.4<br>
+      <div id="atualizar-status">Versão 1.0.5<br>
       Varredura somente leitura: nada é movido nem apagado sem a sua decisão.</div>
     </div>
   </aside>
@@ -866,7 +866,19 @@ $("#btn-atualizar").onclick = async ()=>{
   try{
     const r=await fetch("/api/atualizacao").then(r=>r.json());
     st.innerHTML = esc(r.mensagem||"") +
-      (r.baixar ? `<br><a href="${esc(r.baixar)}" target="_blank" style="color:var(--azul);font-weight:800">Baixar a versão ${esc(r.versao_nova)}</a>` : "");
+      (r.baixar ? `<br><button class="btn" id="btn-instalar-atualizacao" style="margin-top:8px">Baixar e atualizar para a ${esc(r.versao_nova)}</button>` : "");
+    const btnInstalar=$("#btn-instalar-atualizacao");
+    if(btnInstalar) btnInstalar.onclick=async ()=>{
+      if(!confirm("A Fototeca vai fechar, atualizar e abrir de novo sozinha. Suas fotos e decisões ficam. Continuar?")) return;
+      btnInstalar.disabled=true; btnInstalar.textContent="Baixando a atualização…";
+      try{
+        const resp=await fetch("/api/atualizacao/instalar",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}).then(r=>r.json());
+        st.textContent = resp.mensagem || resp.erro || "Atualizando…";
+      }catch(e){
+        st.textContent="Não consegui baixar agora. Suas fotos e decisões estão seguras.";
+        btnInstalar.disabled=false; btnInstalar.textContent="Tentar de novo";
+      }
+    };
   }catch(e){
     st.textContent="Não consegui verificar agora. Suas fotos e decisões estão seguras.";
   } finally {

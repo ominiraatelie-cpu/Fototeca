@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Fototeca — v1.0.4
+Fototeca — v1.0.5
 
 Programa de PC (Windows) que organiza a fototeca da família sem mandar
 nenhuma foto para a internet: roda só em 127.0.0.1, no PC de quem usa.
@@ -14,6 +14,7 @@ import json
 import mimetypes
 import os
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -29,7 +30,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 # pasta do usuário (%LOCALAPPDATA%\Fototeca no Windows), para o programa
 # funcionar em qualquer PC só instalando, sem Python nem Docker.
 EMPACOTADO = getattr(sys, "frozen", False) or os.environ.get("FOTOTECA_INSTALADO") == "1"
-VERSAO = "1.0.4"
+VERSAO = "1.0.5"
 # Fonte do botão Atualizar: GitHub Releases do repositório da Fototeca.
 # Se o repositório for privado, a API sem login não enxerga as releases e
 # o botão avisa com honestidade (ver RELATORIO). Dá para trocar pela
@@ -636,13 +637,112 @@ def verificar_atualizacao() -> dict:
     def tupla(v):
         return tuple(int(x) if x.isdigit() else 0 for x in v.split("."))
     if nova and tupla(nova) > tupla(VERSAO):
-        baixar = next((a.get("browser_download_url") for a in dados.get("assets", [])
-                       if a.get("name", "").endswith(".exe")), dados.get("html_url", ""))
+        ativos = dados.get("assets", [])
+        instalador = next((a for a in ativos
+                           if "instalador" in a.get("name", "").lower()
+                           and a.get("name", "").endswith(".exe")), None)
+        if instalador is None:
+            instalador = next((a for a in ativos
+                               if a.get("name", "").endswith(".exe")), {})
         return {"versao_atual": VERSAO, "atualizado": False, "versao_nova": nova,
-                "baixar": baixar,
-                "mensagem": f"Tem versão nova: {nova}. Baixa o instalador e instala por cima, sem perder nada."}
+                "baixar": instalador.get("browser_download_url") or dados.get("html_url", ""),
+                "baixar_bytes": instalador.get("size"),
+                "mensagem": f"Tem versão nova: {nova}. Clica em Baixar e atualizar: "
+                            "o programa fecha, atualiza e abre de novo sozinho, sem perder nada."}
     return {"versao_atual": VERSAO, "atualizado": True,
             "mensagem": f"Você já está na versão mais nova ({VERSAO})."}
+
+
+def _ps(valor) -> str:
+    """Aspas simples seguras para PowerShell."""
+    return "'" + str(valor).replace("'", "''") + "'"
+
+
+def script_ajudante_atualizacao(instalador: Path, pid: int, exe_final: Path) -> str:
+    """Script que espera o programa fechar, instala e reabre.
+
+    Roda fora do Fototeca.exe: é ele que garante que nenhum arquivo do
+    programa esteja em uso quando o instalador copiar por cima (o erro
+    "DeleteFile falhou; código 5" da Su em 17/12/2026).
+    """
+    return f"""$ErrorActionPreference = 'SilentlyContinue'
+$pidPrograma = {int(pid)}
+$instalador = {_ps(instalador)}
+$exeFinal = {_ps(exe_final)}
+# Espera o programa fechar de verdade (até 2 minutos)
+$limite = (Get-Date).AddSeconds(120)
+while ((Get-Process -Id $pidPrograma -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $limite)) {{
+  Start-Sleep -Milliseconds 500
+}}
+# Qualquer resíduo do programa antigo sai antes de instalar
+Stop-Process -Name 'Fototeca' -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 1
+$processo = Start-Process -FilePath $instalador -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/FORCECLOSEAPPLICATIONS' -Wait -PassThru
+if ($processo.ExitCode -eq 0 -and (Test-Path $exeFinal)) {{
+  Start-Process -FilePath $exeFinal
+}}
+Remove-Item -LiteralPath $instalador -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
+"""
+
+
+def fechar_programa_para_atualizar():
+    """Fecha a janela (e o processo) depois que o ajudante já está rodando."""
+    time.sleep(1)
+    try:
+        if JANELA is not None:
+            JANELA.destroy()
+            time.sleep(2)
+    except Exception:
+        pass
+    os._exit(0)
+
+
+def baixar_e_instalar_atualizacao() -> dict:
+    """Baixa o instalador novo, arma o ajudante e fecha o programa.
+
+    O instalador NUNCA roda com o programa aberto: quem instala é o
+    ajudante, depois que este processo termina; no fim ele reabre a
+    Fototeca já atualizada.
+    """
+    import urllib.request
+    info = verificar_atualizacao()
+    if info.get("atualizado") is not False or not info.get("baixar"):
+        return {"ok": False, **info}
+    if not sys.platform.startswith("win"):
+        return {"ok": False, "erro": "Atualização automática só no Windows instalado.",
+                "baixar": info["baixar"], "versao_nova": info.get("versao_nova")}
+    pasta = DADOS / "atualizacao"
+    pasta.mkdir(parents=True, exist_ok=True)
+    instalador = pasta / f"Fototeca-Instalador-{info['versao_nova']}.exe"
+    pedido = urllib.request.Request(info["baixar"], headers={"User-Agent": "Fototeca"})
+    with urllib.request.urlopen(pedido, timeout=120) as resp, open(instalador, "wb") as f:
+        shutil.copyfileobj(resp, f, length=1024 * 1024)
+    esperado = info.get("baixar_bytes")
+    if esperado and instalador.stat().st_size != esperado:
+        instalador.unlink(missing_ok=True)
+        return {"ok": False, "erro": "O download veio incompleto. Tenta de novo."}
+    with open(instalador, "rb") as f:
+        if f.read(2) != b"MZ":
+            instalador.unlink(missing_ok=True)
+            return {"ok": False, "erro": "O arquivo baixado não é o instalador. Tenta de novo."}
+    exe_final = Path(sys.executable)
+    if not exe_final.name.lower().startswith("fototeca"):
+        exe_final = (Path(os.environ.get("LOCALAPPDATA") or Path.home())
+                     / "Programs" / "Fototeca" / "Fototeca.exe")
+    ajudante = pasta / "atualizar.ps1"
+    ajudante.write_text(
+        script_ajudante_atualizacao(instalador, os.getpid(), exe_final),
+        encoding="utf-8-sig")
+    subprocess.Popen(
+        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+         "-WindowStyle", "Hidden", "-File", str(ajudante)],
+        creationflags=(getattr(subprocess, "DETACHED_PROCESS", 0)
+                       | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)),
+        close_fds=True)
+    threading.Thread(target=fechar_programa_para_atualizar, daemon=True).start()
+    return {"ok": True, "versao_nova": info["versao_nova"],
+            "mensagem": "Baixado! O programa vai fechar, atualizar e abrir de novo sozinho."}
 
 
 def intervalo_idade(nascimento: str, meses: int) -> dict:
@@ -867,6 +967,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"erro": "Informe a pasta"}, 400)
             resultado = iniciar_varredura(pasta)
             self._json(resultado, 409 if resultado.get("erro") else 200)
+        elif url.path == "/api/atualizacao/instalar":
+            tamanho = int(self.headers.get("Content-Length", 0))
+            if tamanho:
+                self.rfile.read(tamanho)
+            try:
+                resultado = baixar_e_instalar_atualizacao()
+            except Exception as e:
+                resultado = {"ok": False, "erro": f"Não consegui baixar a atualização: {e}"}
+            self._json(resultado, 200 if resultado.get("ok") else 400)
         elif url.path == "/api/config":
             tamanho = int(self.headers.get("Content-Length", 0))
             try:

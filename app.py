@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Fototeca — v1.0.7
+Fototeca — v1.0.8
 
 Programa de PC (Windows) que organiza a fototeca da família sem mandar
 nenhuma foto para a internet: roda só em 127.0.0.1, no PC de quem usa.
@@ -8,6 +8,7 @@ Varredura somente-leitura, rostos agrupados por pessoa (YuNet + SFace,
 modelos locais), Duplicadas estilo Tinder e quarentena reversível:
 nada é apagado sem a revisão final da usuária.
 """
+import concurrent.futures
 import hashlib
 import io
 import json
@@ -30,7 +31,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 # pasta do usuário (%LOCALAPPDATA%\Fototeca no Windows), para o programa
 # funcionar em qualquer PC só instalando, sem Python nem Docker.
 EMPACOTADO = getattr(sys, "frozen", False) or os.environ.get("FOTOTECA_INSTALADO") == "1"
-VERSAO = "1.0.7"
+VERSAO = "1.0.8"
 # Fonte do botão Atualizar: GitHub Releases do repositório da Fototeca.
 # Se o repositório for privado, a API sem login não enxerga as releases e
 # o botão avisa com honestidade (ver RELATORIO). Dá para trocar pela
@@ -250,6 +251,25 @@ def item(caminho: Path, raiz: Path) -> dict:
     return dados
 
 
+def _carregar_cache_varredura() -> dict:
+    """Cache da varredura: foto que não mudou (tamanho+data) não é
+    reaberta nem re-hasheada na próxima varredura."""
+    try:
+        dados = json.loads((DADOS / "cache-varredura.json").read_text(encoding="utf-8"))
+        return dados if isinstance(dados, dict) else {}
+    except Exception:
+        return {}
+
+
+def _salvar_cache_varredura(cache: dict):
+    try:
+        temporario = DADOS / "cache-varredura.json.tmp"
+        temporario.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+        temporario.replace(DADOS / "cache-varredura.json")
+    except OSError:
+        pass
+
+
 def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
     """Varredura somente-leitura. `progresso` é chamado com
     {etapa, feitos, total} para a tela mostrar o andamento."""
@@ -282,17 +302,60 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
     itens = {}
     ahashes = {}
     total = len(arquivos)
-    for n, p in enumerate(arquivos, 1):
-        try:
-            dados = item(p, raiz)
+    cache = _carregar_cache_varredura()
+    cache_novo = {}
+
+    def ler(p):
+        st = p.stat()
+        guardado = cache.get(str(p))
+        if (guardado and guardado.get("bytes") == st.st_size
+                and guardado.get("mtime") == st.st_mtime):
+            dados = {
+                "caminho": str(p),
+                "relativo": str(p.relative_to(raiz)) if raiz in p.parents or p.parent == raiz else p.name,
+                "nome": p.name,
+                "pasta": str(p.parent),
+                "bytes": st.st_size,
+                "modificado": date.fromtimestamp(st.st_mtime).isoformat(),
+                "tipo": "video" if p.suffix.lower() in EXT_VIDEO else "foto",
+                "largura": guardado.get("largura"),
+                "altura": guardado.get("altura"),
+                "data_foto": guardado.get("data_foto"),
+                "_ahash": guardado.get("ahash"),
+                "_sha256": guardado.get("sha256"),
+                "_mtime": st.st_mtime,
+            }
+            return dados
+        dados = item(p, raiz)
+        dados["_mtime"] = st.st_mtime
+        dados["_sha256"] = None
+        return dados
+
+    # Leitura em paralelo: num HD externo com dezenas de milhares de
+    # fotos, uma por vez levava horas; várias ao mesmo tempo aproveitam
+    # o disco e a decodificação. Foto travada não segura as outras.
+    feitos = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as executor:
+        futuros = {executor.submit(ler, p): p for p in arquivos}
+        for futuro in concurrent.futures.as_completed(futuros):
+            p = futuros[futuro]
+            feitos += 1
+            try:
+                dados = futuro.result()
+            except OSError:
+                continue
             h = dados.pop("_ahash", None)
             if h is not None:
                 ahashes[str(p)] = h
+            cache_novo[str(p)] = {
+                "bytes": dados["bytes"], "mtime": dados.pop("_mtime", None),
+                "largura": dados.get("largura"), "altura": dados.get("altura"),
+                "data_foto": dados.get("data_foto"), "ahash": h,
+                "sha256": dados.pop("_sha256", None),
+            }
             itens[str(p)] = dados
-        except OSError:
-            continue
-        if n % 200 == 0 or n == total:
-            avisar("Lendo data, tamanho e resolução das fotos…", n, total)
+            if feitos % 200 == 0 or feitos == total:
+                avisar("Lendo data, tamanho e resolução das fotos…", feitos, total)
 
     # --- Duplicadas exatas: mesmo tamanho -> mesmo hash ---
     por_tamanho = {}
@@ -304,17 +367,32 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
     exatas = []
     hashes_exatos = {}
     avisar("Conferindo duplicadas idênticas…", 0, total)
+    candidatos = [p for tamanho, grupo in por_tamanho.items()
+                  if len(grupo) >= 2 and tamanho > 0 for p in grupo]
+
+    def hash_exato(p):
+        guardado = cache_novo.get(str(p), {}).get("sha256")
+        return guardado or sha256_arquivo(p)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
+        futuros = {executor.submit(hash_exato, p): p for p in candidatos}
+        for futuro in concurrent.futures.as_completed(futuros):
+            p = futuros[futuro]
+            try:
+                h = futuro.result()
+            except OSError:
+                continue
+            hashes_exatos[str(p)] = h
+            if str(p) in cache_novo:
+                cache_novo[str(p)]["sha256"] = h
     for tamanho, grupo in por_tamanho.items():
         if len(grupo) < 2 or tamanho == 0:
             continue
         por_hash = {}
         for p in grupo:
-            try:
-                h = sha256_arquivo(p)
-            except OSError:
-                continue
-            hashes_exatos[str(p)] = h
-            por_hash.setdefault(h, []).append(p)
+            h = hashes_exatos.get(str(p))
+            if h:
+                por_hash.setdefault(h, []).append(p)
         for h, iguais in por_hash.items():
             if len(iguais) > 1:
                 exatas.append({
@@ -322,6 +400,7 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
                     "itens": [itens[str(p)] for p in iguais if str(p) in itens],
                     "libera_bytes": tamanho * (len(iguais) - 1),
                 })
+    _salvar_cache_varredura(cache_novo)
 
     # --- Parecidas: hash perceptual próximo, sem ser o mesmo arquivo ---
     fotos = [p for p in arquivos if p.suffix.lower() in EXT_IMAGEM]

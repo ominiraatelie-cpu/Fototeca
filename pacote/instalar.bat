@@ -15,7 +15,7 @@ if %ERRORLEVEL% GEQ 8 (
 )
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(New-Object -ComObject WScript.Shell); $d=[Environment]::GetFolderPath('Desktop'); $m=[Environment]::GetFolderPath('Programs'); New-Item -ItemType Directory -Force \"$m\Fototeca\" | Out-Null; foreach($p in @(\"$d\Fototeca.lnk\",\"$m\Fototeca\Fototeca.lnk\")){ $a=$s.CreateShortcut($p); $a.TargetPath='%DEST%\python\pythonw.exe'; $a.Arguments='\"%DEST%\iniciar.pyw\"'; $a.WorkingDirectory='%DEST%'; $a.IconLocation='%DEST%\fototeca.ico'; $a.Save() }; $a=$s.CreateShortcut(\"$m\Fototeca\Desinstalar a Fototeca.lnk\"); $a.TargetPath='%DEST%\desinstalar.bat'; $a.IconLocation='%DEST%\fototeca.ico'; $a.Save()"
 reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Fototeca" /v DisplayName /d "Fototeca" /f >nul
-reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Fototeca" /v DisplayVersion /d "1.0.6" /f >nul
+reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Fototeca" /v DisplayVersion /d "1.0.7" /f >nul
 reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Fototeca" /v InstallLocation /d "%DEST%" /f >nul
 reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Fototeca" /v DisplayIcon /d "%DEST%\fototeca.ico" /f >nul
 reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Fototeca" /v UninstallString /d "\"%DEST%\desinstalar.bat\"" /f >nul

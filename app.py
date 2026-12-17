@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Fototeca — v1.0.6
+Fototeca — v1.0.7
 
 Programa de PC (Windows) que organiza a fototeca da família sem mandar
 nenhuma foto para a internet: roda só em 127.0.0.1, no PC de quem usa.
@@ -30,7 +30,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 # pasta do usuário (%LOCALAPPDATA%\Fototeca no Windows), para o programa
 # funcionar em qualquer PC só instalando, sem Python nem Docker.
 EMPACOTADO = getattr(sys, "frozen", False) or os.environ.get("FOTOTECA_INSTALADO") == "1"
-VERSAO = "1.0.6"
+VERSAO = "1.0.7"
 # Fonte do botão Atualizar: GitHub Releases do repositório da Fototeca.
 # Se o repositório for privado, a API sem login não enxerga as releases e
 # o botão avisa com honestidade (ver RELATORIO). Dá para trocar pela
@@ -199,6 +199,13 @@ def info_imagem(caminho: Path) -> dict:
     try:
         with Image.open(caminho) as im:
             info["largura"], info["altura"] = im.size
+            # orientação EXIF 5-8 gira a foto: as dimensões que a tela
+            # mostra (e onde a caixa do rosto vive) são as giradas
+            try:
+                if im.getexif().get(274, 1) >= 5:
+                    info["largura"], info["altura"] = im.size[1], im.size[0]
+            except Exception:
+                pass
             exif = im.getexif()
             if exif:
                 for tag_id, valor in exif.items():
@@ -610,6 +617,122 @@ def biblioteca(limite=600) -> dict:
     return {"meses": saida, "total": len(itens_do_indice())}
 
 
+# ---------- destaque do rostinho nas fotos da pessoa ----------
+# Pedido da Su (17/12/2026): na página da pessoa, foto de grupo/print
+# não mostrava onde a pessoa está. Cada foto ganha um anel sobre o
+# rosto dela. A caixa do índice vive na foto já girada pela orientação
+# EXIF (mesmo espaço da miniatura); a grade recorta em 4/3 com
+# object-fit:cover, então a posição do anel precisa compensar o
+# recorte — é a conta de caixa_no_recorte, testada com foto fora do
+# centro e foto girada.
+
+_dimensoes_cache = {}
+
+
+def dimensoes_exibidas(caminho: str):
+    """(largura, altura) da foto como a tela mostra (EXIF aplicado).
+
+    Lê só o cabeçalho, sem decodificar a foto. Índice antigo de rostos
+    não guardava dimensões; isto completa sem varrer de novo.
+    """
+    if caminho in _dimensoes_cache:
+        return _dimensoes_cache[caminho]
+    resultado = (None, None)
+    if TEM_PIL:
+        try:
+            with Image.open(caminho) as im:
+                largura, altura = im.size
+                try:
+                    if im.getexif().get(274, 1) >= 5:
+                        largura, altura = altura, largura
+                except Exception:
+                    pass
+                resultado = (largura, altura)
+        except Exception:
+            pass
+    _dimensoes_cache[caminho] = resultado
+    return resultado
+
+
+def caixa_no_recorte(caixa, largura, altura, aspecto=4 / 3):
+    """Posição do anel (%) dentro da miniatura recortada (cover).
+
+    A foto é ampliada até cobrir o quadro 4/3 e o excesso é cortado.
+    O recorte acompanha o rosto (object-position calculado aqui): em
+    print de tela alto, o rostinho fica perto do topo e o recorte
+    central cortaria justamente ele — anel fora da miniatura não
+    ajuda ninguém. Devolve left/top/width/height do anel e posicao
+    (object-position da foto), tudo em % do quadro.
+    """
+    x, y, w, h = caixa
+    if not largura or not altura:
+        return None
+
+    def janela(centro, visivel):
+        """Início da parte visível centrando o rosto, sem sair da foto."""
+        return min(max(centro - visivel / 2, 0.0), 1 - visivel)
+
+    aspecto_foto = largura / altura
+    if aspecto_foto > aspecto:      # sobra largura: corta dos lados
+        visivel = aspecto / aspecto_foto          # fração da largura vista
+        inicio = janela((x + w / 2) / largura, visivel)
+        return {"left": round((x / largura - inicio) / visivel * 100, 2),
+                "top": round(y / altura * 100, 2),
+                "width": round(w / largura / visivel * 100, 2),
+                "height": round(h / altura * 100, 2),
+                "posicao": {"x": round(inicio / (1 - visivel) * 100, 2) if visivel < 1 else 50,
+                            "y": 50}}
+    visivel = aspecto_foto / aspecto              # sobra altura: corta cima/baixo
+    inicio = janela((y + h / 2) / altura, visivel)
+    return {"left": round(x / largura * 100, 2),
+            "top": round((y / altura - inicio) / visivel * 100, 2),
+            "width": round(w / largura * 100, 2),
+            "height": round(h / altura / visivel * 100, 2),
+            "posicao": {"x": 50,
+                        "y": round(inicio / (1 - visivel) * 100, 2) if visivel < 1 else 50}}
+
+
+def fotos_da_pessoa_detalhadas(pessoa_id: str) -> list:
+    """Fotos da pessoa com o rosto dela marcado, maior/nítido primeiro.
+
+    Print de tela com rostinho minúsculo vai para o fim; a data continua
+    visível em cada foto. Vídeo não ganha anel (a grade mostra ícone).
+    """
+    if not MOTOR:
+        return []
+    faces = MOTOR.faces_da_pessoa(pessoa_id)
+    por_caminho = {it["caminho"]: it for it in itens_do_indice()}
+    fotos = []
+    for caminho, rosto in faces.items():
+        it = por_caminho.get(caminho)
+        if not it:
+            continue
+        foto = dict(it)
+        largura, altura = rosto.get("largura"), rosto.get("altura")
+        if (not largura or not altura) and it.get("tipo") != "video":
+            largura, altura = dimensoes_exibidas(caminho)
+        destaque = None
+        if it.get("tipo") != "video" and largura and altura:
+            destaque = caixa_no_recorte(rosto["caixa"], largura, altura)
+        # qualidade: tamanho do rosto em relação à foto, pesado pela
+        # nitidez da detecção — selfie grande primeiro, print por último
+        if it.get("tipo") == "video":
+            relativo = 0  # grade mostra ícone, sem anel: vai pro fim
+        elif largura and altura:
+            relativo = min(rosto["caixa"][2], rosto["caixa"][3]) / min(largura, altura)
+        else:
+            relativo = min(rosto["caixa"][2], rosto["caixa"][3]) / 4000
+        foto["rosto"] = {"caixa": rosto["caixa"], "nota": rosto.get("nota", 0),
+                         "largura": largura, "altura": altura,
+                         "destaque": destaque,
+                         "qualidade": round(relativo * (0.5 + 0.5 * rosto.get("nota", 0)), 5)}
+        fotos.append(foto)
+    fotos.sort(key=lambda f: (f["rosto"]["qualidade"],
+                              f.get("data_foto") or f.get("modificado") or ""),
+               reverse=True)
+    return fotos
+
+
 def buscar_texto(termo: str) -> dict:
     """Busca por nome de arquivo, pasta e pessoa nomeada (sem nuvem)."""
     termo = (termo or "").strip().lower()
@@ -907,11 +1030,7 @@ class Handler(BaseHTTPRequestHandler):
                         "status": MOTOR.status() if MOTOR else {}})
         elif url.path == "/api/pessoa/fotos":
             pid = qs.get("id", [""])[0]
-            por_caminho = {it["caminho"]: it for it in itens_do_indice()}
-            fotos = [por_caminho[c] for c in (MOTOR.fotos_da_pessoa(pid) if MOTOR else [])
-                     if c in por_caminho]
-            fotos.sort(key=lambda i: i.get("data_foto") or i.get("modificado") or "", reverse=True)
-            self._json({"fotos": fotos})
+            self._json({"fotos": fotos_da_pessoa_detalhadas(pid)})
         elif url.path == "/api/rostos/status":
             self._json(MOTOR.status() if MOTOR else {"erro": "motor indisponível"})
         elif url.path == "/api/rosto":
@@ -932,7 +1051,11 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._json({"erro": str(e)}, 400)
         elif url.path == "/api/miniatura":
-            self._miniatura(unquote(qs.get("caminho", [""])[0]))
+            try:
+                tamanho = min(2000, max(160, int(qs.get("tamanho", ["640"])[0])))
+            except ValueError:
+                tamanho = 640
+            self._miniatura(unquote(qs.get("caminho", [""])[0]), tamanho)
         else:
             self._json({"erro": "não encontrado"}, 404)
 
@@ -963,7 +1086,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(corpo)
 
-    def _miniatura(self, caminho: str):
+    def _miniatura(self, caminho: str, tamanho: int = 640):
         p = Path(caminho)
         if not p.is_file() or p.suffix.lower() not in EXT_IMAGEM:
             return self._json({"erro": "imagem não encontrada"}, 404)
@@ -971,7 +1094,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 with Image.open(p) as im:
                     im = ImageOps.exif_transpose(im).convert("RGB")
-                    im.thumbnail((640, 640))
+                    im.thumbnail((tamanho, tamanho))
                     buf = io.BytesIO()
                     im.save(buf, "JPEG", quality=82)
                 corpo = buf.getvalue()

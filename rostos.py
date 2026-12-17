@@ -413,13 +413,20 @@ class MotorRostos:
                     time.sleep(0.3)
                 caminho = Path(it["caminho"])
                 faces = []
+                largura = altura = None
                 try:
-                    faces = self.detectar(self._imagem(caminho))
+                    img = self._imagem(caminho)
+                    if img is not None:
+                        # dimensões JÁ com orientação EXIF aplicada — é
+                        # nesse espaço que as caixas dos rostos vivem
+                        altura, largura = img.shape[:2]
+                    faces = self.detectar(img)
                 except Exception:
                     faces = []
                 with self._trava:
                     self.dados["arquivos"][it["caminho"]] = {
                         "bytes": it["bytes"], "modificado": it.get("modificado"),
+                        "largura": largura, "altura": altura,
                         "faces": faces}
                     base = hashlib.sha1(it["caminho"].encode()).hexdigest()[:12]
                     for i, f in enumerate(faces):
@@ -476,6 +483,38 @@ class MotorRostos:
             if p["id"] == pessoa_id:
                 return sorted({por_id[i]["caminho"] for i in p["faces"] if i in por_id})
         return []
+
+    def faces_da_pessoa(self, pessoa_id):
+        """Melhor rosto da pessoa em cada foto, para o destaque na tela.
+
+        Devolve {caminho: {caixa, nota, largura, altura}} — caixa e
+        dimensões no espaço da foto já girada pela orientação EXIF
+        (o mesmo que a miniatura mostra). largura/altura podem vir
+        None em índice antigo; quem chama completa lendo o cabeçalho.
+        """
+        por_id = {f["id"]: f for f in self._faces()}
+        for p in self.dados["pessoas"]:
+            if p["id"] != pessoa_id:
+                continue
+            melhor = {}
+            for fid in p["faces"]:
+                f = por_id.get(fid)
+                if not f:
+                    continue
+                # maior e mais nítido vence (print com rostinho
+                # minúsculo perde para a foto de verdade)
+                qualidade = f.get("nota", 0) * min(f["caixa"][2], f["caixa"][3])
+                atual = melhor.get(f["caminho"])
+                if atual is None or qualidade > atual["_qualidade"]:
+                    reg = self.dados["arquivos"].get(f["caminho"], {})
+                    melhor[f["caminho"]] = {
+                        "caixa": f["caixa"], "nota": f.get("nota", 0),
+                        "largura": reg.get("largura"), "altura": reg.get("altura"),
+                        "_qualidade": qualidade}
+            for v in melhor.values():
+                del v["_qualidade"]
+            return melhor
+        return {}
 
     def nomear(self, pessoa_id, nome, nascimento=""):
         for p in self.dados["pessoas"]:

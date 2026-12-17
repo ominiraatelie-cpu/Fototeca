@@ -1,4 +1,4 @@
-# Fototeca — v1.0.6
+# Fototeca — v1.0.7
 
 Programa de PC (Windows) que organiza a fototeca da família **sem mandar
 nenhuma foto para a internet**: tudo roda local, em `127.0.0.1`, no PC de
@@ -19,6 +19,11 @@ reversível).
   com progresso, pausa e retomada — foto já processada não é refeita.
 - **Pessoas**: nomear, cadastrar nascimento, juntar fases da mesma pessoa,
   "É um pet" e "Não é pessoa". **Pets** e **Linha do tempo** reais.
+  Na página da pessoa, um **anel rosa marca o rosto dela** em cada foto
+  (foto de grupo/print não esconde mais quem é quem), com botão
+  **Mostrar rostinho** liga/desliga, foto grande ao clicar e
+  **Aproximar no rosto**; as fotos vêm com rosto maior/nítido primeiro
+  e print com rostinho minúsculo por último.
 - **Biblioteca** por mês; **Buscar por idade** (pessoa + meses, foto sem
   data certa separada); **Achar por foto** a partir de uma foto de
   referência; busca no topo por nome, pasta ou pessoa nomeada.
@@ -40,7 +45,7 @@ quadro do meio; miniatura de vídeo é um ícone 🎬.
 
 ## Como rodar
 
-- **Usuária final:** instalador `Fototeca-Instalador-1.0.6.exe`
+- **Usuária final:** instalador `Fototeca-Instalador-1.0.7.exe`
   (próximo, próximo, concluir) — sem Python, sem conta. Primeira abertura
   pergunta a pasta das fotos e a das duplicadas e já começa a varredura.
   Dados de cada pessoa em `%LOCALAPPDATA%\Fototeca`.
@@ -68,5 +73,5 @@ python testes/testar_icone.py       # ícone aprovado, atalho sem disquete
 
 Os testes usam só imagens sintéticas/fictícias — nunca fotos reais.
 
-Ícone da v1.0.6: duas fotinhas sobrepostas com coração, fundo escuro
+Ícone (v1.0.3+, barra de tarefas na v1.0.6): duas fotinhas sobrepostas com coração, fundo escuro
 (aprovado pela Su); o atalho aponta para ele explicitamente.

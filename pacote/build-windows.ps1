@@ -80,4 +80,5 @@ for ($x = 0; $x -lt $bitmap.Width; $x++) {
   }
 }
 Write-Host "Ícone embutido no exe: $($bitmap.Width)x$($bitmap.Height), $rosa pixels do coração rosa"
-if ($rosa -lt 20) { throw "Ícone embutido no Fototeca.exe não é o aprovado (coração rosa ausente)" }
+# ExtractAssociatedIcon devolve 32x32: coração tem ~14 px rosa aí (genérico: 0)
+if ($rosa -lt 5) { throw "Ícone embutido no Fototeca.exe não é o aprovado (coração rosa ausente)" }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Fototeca — v1.0.8
+Fototeca — v1.0.10
 
 Programa de PC (Windows) que organiza a fototeca da família sem mandar
 nenhuma foto para a internet: roda só em 127.0.0.1, no PC de quem usa.
@@ -31,7 +31,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 # pasta do usuário (%LOCALAPPDATA%\Fototeca no Windows), para o programa
 # funcionar em qualquer PC só instalando, sem Python nem Docker.
 EMPACOTADO = getattr(sys, "frozen", False) or os.environ.get("FOTOTECA_INSTALADO") == "1"
-VERSAO = "1.0.8"
+VERSAO = "1.0.10"
 # Fonte do botão Atualizar: GitHub Releases do repositório da Fototeca.
 # Se o repositório for privado, a API sem login não enxerga as releases e
 # o botão avisa com honestidade (ver RELATORIO). Dá para trocar pela
@@ -335,7 +335,7 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
     # fotos, uma por vez levava horas; várias ao mesmo tempo aproveitam
     # o disco e a decodificação. Foto travada não segura as outras.
     feitos = 0
-    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as executor:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
         futuros = {executor.submit(ler, p): p for p in arquivos}
         for futuro in concurrent.futures.as_completed(futuros):
             p = futuros[futuro]
@@ -356,6 +356,10 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
             itens[str(p)] = dados
             if feitos % 200 == 0 or feitos == total:
                 avisar("Lendo data, tamanho e resolução das fotos…", feitos, total)
+            if feitos % 2000 == 0:
+                # checkpoint: se fechar no meio, a próxima varredura
+                # reaproveita o que já foi lido em vez de recomeçar
+                _salvar_cache_varredura({**cache, **cache_novo})
 
     # --- Duplicadas exatas: mesmo tamanho -> mesmo hash ---
     por_tamanho = {}
@@ -801,7 +805,8 @@ def fotos_da_pessoa_detalhadas(pessoa_id: str) -> list:
             relativo = min(rosto["caixa"][2], rosto["caixa"][3]) / min(largura, altura)
         else:
             relativo = min(rosto["caixa"][2], rosto["caixa"][3]) / 4000
-        foto["rosto"] = {"caixa": rosto["caixa"], "nota": rosto.get("nota", 0),
+        foto["rosto"] = {"face_id": rosto.get("face_id"),
+                         "caixa": rosto["caixa"], "nota": rosto.get("nota", 0),
                          "largura": largura, "altura": altura,
                          "destaque": destaque,
                          "qualidade": round(relativo * (0.5 + 0.5 * rosto.get("nota", 0)), 5)}
@@ -1268,6 +1273,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(MOTOR.juntar(corpo.get("ids", [])))
             elif url.path == "/api/pessoa/tipo":
                 self._json(MOTOR.definir_tipo(corpo.get("id", ""), corpo.get("tipo", "")))
+            elif url.path == "/api/pessoa/remover-rosto":
+                self._json(MOTOR.remover_rosto(corpo.get("id", ""),
+                                               corpo.get("face_id", ""),
+                                               corpo.get("acao", "")))
+            elif url.path == "/api/pessoa/desfazer-remocao":
+                self._json(MOTOR.desfazer_remocao(corpo.get("face_id", "")))
             else:
                 self._json({"erro": "não encontrado"}, 404)
         elif url.path in ("/api/quarentena/aplicar", "/api/quarentena/restaurar", "/api/quarentena/apagar"):

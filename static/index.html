@@ -58,6 +58,10 @@
     box-shadow:0 0 0 2px rgba(0,0,0,.45),0 0 14px rgba(255,92,122,.55)}
   .sem-anel .anel{display:none}
   .foto.com-rosto{cursor:pointer}
+  .foto-acoes{position:absolute;right:6px;bottom:6px;display:flex;gap:4px;z-index:3}
+  .foto-acoes button{background:rgba(5,8,14,.78);color:#fff;border:1px solid rgba(255,255,255,.35);
+    border-radius:99px;padding:4px 9px;font-size:11.5px;font-weight:700;cursor:pointer}
+  .foto-acoes button:hover{background:var(--rosa);border-color:var(--rosa)}
   #foto-grande{position:fixed;inset:0;background:rgba(5,8,14,.92);display:none;
     align-items:center;justify-content:center;flex-direction:column;gap:14px;z-index:60;padding:24px}
   #foto-grande.aberta{display:flex}
@@ -155,7 +159,7 @@
     </nav>
     <div class="rodape-menu">
       <button class="btn" id="btn-atualizar" style="width:100%;margin-bottom:10px">🔄 Atualizar</button>
-      <div id="atualizar-status">Versão 1.0.8<br>
+      <div id="atualizar-status">Versão 1.0.10<br>
       Varredura somente leitura: nada é movido nem apagado sem a sua decisão.</div>
     </div>
   </aside>
@@ -213,6 +217,11 @@
         <button class="btn sec" id="pessoas-todos" style="display:none">Mostrar todos</button>
         <span id="pessoas-todos-txt" style="color:var(--muted)"></span>
       </div>
+      <div id="revisao-bloco" style="display:none;margin-top:34px">
+        <h2>🧺 Pra revisar</h2>
+        <p class="sub" style="margin-bottom:14px">Rostinhos que você tirou de um grupo com <b>Não é ela</b>. Eles nunca voltam pra aquela pessoa sozinhos. Clica num grupo pra ver as fotos, ou usa <b>Juntar fases</b> pra juntar com a pessoa certa.</p>
+        <div class="pessoas" id="grade-revisao"></div>
+      </div>
     </section>
 
     <!-- DETALHE DA PESSOA -->
@@ -230,6 +239,7 @@
             <button class="btn" id="pessoa-salvar">Salvar</button>
           </div>
           <div class="linha" style="margin-top:12px">
+            <button class="btn sec" id="pessoa-e-pessoa" style="display:none">✅ É uma pessoa</button>
             <button class="btn sec" id="pessoa-pet">🐾 É um pet</button>
             <button class="btn sec" id="pessoa-ignorar">🚫 Não é pessoa</button>
             <span id="pessoa-status" style="color:var(--muted)"></span>
@@ -240,7 +250,7 @@
         <h2 style="margin:0">Fotos</h2>
         <button class="btn sec" id="mostrar-rostinho" aria-pressed="true">🎯 Mostrar rostinho: ligado</button>
       </div>
-      <p class="sub" style="margin:8px 0 14px">O anel rosa marca onde essa pessoa está em cada foto. As de rosto maior e mais nítido vêm primeiro; print com rostinho minúsculo vai pro fim. Clica numa foto pra ver grande.</p>
+      <p class="sub" style="margin:8px 0 14px">O anel rosa marca onde essa pessoa está em cada foto. Foto misturada no grupo? <b>Não é ela</b> tira o rostinho daqui (vai pra <b>Pra revisar</b> e nunca volta sozinho); <b>Não é rosto</b> some com falso positivo, tipo umbigo. Clica numa foto pra ver grande.</p>
       <div class="grade" id="grade-pessoa"></div>
     </section>
 
@@ -429,12 +439,16 @@ let mostrarRostinho = true;
 const anelHTML = d => !d ? "" :
   `<div class="anel" style="left:${d.left + d.width/2}%;top:${d.top + d.height/2}%;` +
   `width:${Math.max(d.width, 6)}%;height:${Math.max(d.height, 8)}%"></div>`;
-const fotoHTML = it => `<div class="foto${it.rosto ? " com-rosto" : ""}" title="${esc(it.relativo || it.nome)}">
+const fotoHTML = (it, comAcoes) => `<div class="foto${it.rosto ? " com-rosto" : ""}" title="${esc(it.relativo || it.nome)}">
   ${it.tipo==="video" ? `<span style="font-size:26px;left:0;right:0;bottom:38%;text-align:center">🎬</span>` :
     `<img loading="lazy" src="${mini(it)}" alt=""${it.rosto && it.rosto.destaque
       ? ` style="object-position:${it.rosto.destaque.posicao.x}% ${it.rosto.destaque.posicao.y}%"` : ""}>`}
   ${anelHTML(it.rosto && it.rosto.destaque)}
-  <span>${it.data_foto ? fmtData(it.data_foto) : "sem data certa"}</span></div>`;
+  <span>${it.data_foto ? fmtData(it.data_foto) : "sem data certa"}</span>
+  ${comAcoes && it.rosto && it.rosto.face_id ? `<div class="foto-acoes">
+    <button data-remover="nao_e_ela" data-face="${it.rosto.face_id}" title="Tirar esse rostinho deste grupo">Não é ela</button>
+    <button data-remover="nao_e_rosto" data-face="${it.rosto.face_id}" title="Isso nem é um rosto">Não é rosto</button>
+  </div>` : ""}</div>`;
 function aplicarMostrarRostinho(){
   document.querySelectorAll(".grade").forEach(g=>g.classList.toggle("sem-anel", !mostrarRostinho));
   for(const id of ["#mostrar-rostinho", "#foto-grande-rostinho"]){
@@ -494,14 +508,16 @@ async function carregarInicio(){
 }
 
 /* ---------- pessoas ---------- */
-let pessoasCache = [], juntando=false, selecionados=[], mostrarTodos=false;
+let pessoasCache = [], revisaoCache = [], juntando=false, selecionados=[], mostrarTodos=false;
 const fmtN = n => Number(n||0).toLocaleString("pt-BR");
 function pessoaHTML(p){
   const contagem = p.rostos && p.rostos!==p.fotos
     ? `${fmtN(p.fotos)} foto(s) · ${fmtN(p.rostos)} rostinho(s)` : `${fmtN(p.fotos)} foto(s)`;
   return `<div class="pessoa ${selecionados.includes(p.id)?"selecionada":""}" data-pessoa="${p.id}">
     <img class="rosto" loading="lazy" src="${capaURL(p)}" alt="">
-    ${p.nome ? `<div class="nome">${esc(p.nome)}</div>` : `<div class="nomear">Adicionar nome</div>`}
+    ${p.nome ? `<div class="nome">${esc(p.nome)}</div>`
+      : p.tipo==="revisao" ? `<div class="nome">Pra revisar</div>`
+      : `<div class="nomear">Adicionar nome</div>`}
     <div class="qtd">${contagem}</div></div>`;
 }
 function desenharPessoas(){
@@ -516,6 +532,10 @@ function desenharPessoas(){
   const btn=$("#pessoas-todos");
   btn.style.display = grupinhos ? "" : "none";
   btn.textContent = mostrarTodos ? "Esconder grupinhos" : `Mostrar todos (+${fmtN(grupinhos)})`;
+  $("#revisao-bloco").style.display = revisaoCache.length ? "" : "none";
+  $("#grade-revisao").innerHTML = revisaoCache.map(pessoaHTML).join("");
+  document.querySelectorAll("#grade-revisao [data-pessoa]").forEach(el=>
+    el.onclick=()=>clicarPessoa(el.dataset.pessoa));
   $("#pessoas-todos-txt").textContent = grupinhos
     ? (mostrarTodos ? "mostrando também os grupinhos de 1-2 fotos"
                     : `${fmtN(grupinhos)} grupinho(s) de 1-2 fotos escondido(s)`) : "";
@@ -548,6 +568,7 @@ async function clicarPessoa(id){
 async function carregarPessoas(){
   const r = await fetch("/api/pessoas").then(r=>r.json());
   pessoasCache = r.pessoas;
+  revisaoCache = (await fetch("/api/pessoas?tipo=revisao").then(r=>r.json())).pessoas;
   const comNome = pessoasCache.filter(p=>p.nome).length;
   $("#pessoas-sub").textContent = pessoasCache.length
     ? `${fmtN(pessoasCache.length)} pessoas · ${fmtN(comNome)} com nome — clica num rostinho para ver as fotos, dar nome e cadastrar o nascimento.`
@@ -567,9 +588,13 @@ $("#juntar-fases").onclick=()=>{
 /* ---------- detalhe da pessoa ---------- */
 let pessoaAtual = null;
 async function abrirPessoa(id){
-  const todas = [...pessoasCache, ...(await fetch("/api/pessoas?tipo=pet").then(r=>r.json())).pessoas];
+  const todas = [...pessoasCache, ...revisaoCache,
+    ...(await fetch("/api/pessoas?tipo=pet").then(r=>r.json())).pessoas,
+    ...(await fetch("/api/pessoas?tipo=revisao").then(r=>r.json())).pessoas];
   pessoaAtual = todas.find(p=>p.id===id) || {id, nome:"", nascimento:"", fotos:0, capa:null};
-  $("#pessoa-titulo").textContent = pessoaAtual.nome || "Sem nome ainda";
+  $("#pessoa-titulo").textContent = pessoaAtual.nome
+    || (pessoaAtual.tipo==="revisao" ? "Pra revisar" : "Sem nome ainda");
+  $("#pessoa-e-pessoa").style.display = pessoaAtual.tipo==="revisao" ? "" : "none";
   $("#pessoa-sub").textContent = `${fmtN(pessoaAtual.fotos)} foto(s) · ${fmtN(pessoaAtual.rostos)} rostinho(s)`;
   $("#pessoa-nome").value = pessoaAtual.nome || "";
   $("#pessoa-nascimento").value = pessoaAtual.nascimento || "";
@@ -577,13 +602,42 @@ async function abrirPessoa(id){
   if(pessoaAtual.capa) $("#pessoa-capa").src = capaURL(pessoaAtual);
   const r = await fetch("/api/pessoa/fotos?id="+encodeURIComponent(id)).then(r=>r.json());
   fotosPessoa = r.fotos;
-  $("#grade-pessoa").innerHTML = fotosPessoa.map(fotoHTML).join("");
+  $("#grade-pessoa").innerHTML = fotosPessoa.map(f=>fotoHTML(f, true)).join("");
   document.querySelectorAll("#grade-pessoa .foto").forEach((el,i)=>
     el.onclick=()=>abrirFotoGrande(fotosPessoa[i]));
+  document.querySelectorAll("#grade-pessoa [data-remover]").forEach(b=>
+    b.onclick=e=>{ e.stopPropagation(); removerRosto(b.dataset.face, b.dataset.remover); });
   aplicarMostrarRostinho();
   ir("pessoa");
 }
 let fotosPessoa = [];
+async function removerRosto(faceId, acao){
+  if(acao==="nao_e_rosto" && !confirm("Marcar como \u201cnão é rosto\u201d? Esse rostinho some de Pessoas e da revisão, e não volta em varredura nova.")) return;
+  const r = await fetch("/api/pessoa/remover-rosto",{method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({id:pessoaAtual.id, face_id:faceId, acao})}).then(r=>r.json());
+  if(!r.ok){ $("#pessoa-status").textContent = r.erro || "Não consegui tirar. Tenta de novo?"; return; }
+  const msg = acao==="nao_e_ela"
+    ? "Tirado daqui ✅ Foi pra \u201cPra revisar\u201d e não volta sozinho."
+    : "Marcado como não é rosto ✅ Não aparece mais.";
+  if(r.restantes===0){ await carregarPessoas(); ir("pessoas");
+    $("#juntar-status").textContent = msg; return; }
+  await abrirPessoa(pessoaAtual.id);
+  $("#pessoa-status").innerHTML = `${msg} <button class="btn sec" id="desfazer-remocao" style="padding:4px 12px">Desfazer</button>`;
+  $("#desfazer-remocao").onclick=async()=>{
+    await fetch("/api/pessoa/desfazer-remocao",{method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({face_id:faceId})});
+    await carregarPessoas(); ir("pessoas");
+    $("#juntar-status").textContent = "Desfeito — o rostinho voltou a agrupar normalmente.";
+  };
+}
+$("#pessoa-e-pessoa").onclick=async()=>{
+  await fetch("/api/pessoa/tipo",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({id:pessoaAtual.id, tipo:"pessoa"})});
+  await carregarPessoas(); ir("pessoas");
+  $("#juntar-status").textContent = "Pronto ✅ Agora é uma pessoa em Pessoas.";
+};
 $("#mostrar-rostinho").onclick = alternarRostinho;
 $("#foto-grande-rostinho").onclick = alternarRostinho;
 

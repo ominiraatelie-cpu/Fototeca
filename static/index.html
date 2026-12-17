@@ -140,7 +140,7 @@
     </nav>
     <div class="rodape-menu">
       <button class="btn" id="btn-atualizar" style="width:100%;margin-bottom:10px">🔄 Atualizar</button>
-      <div id="atualizar-status">Versão 1.0.3<br>
+      <div id="atualizar-status">Versão 1.0.4<br>
       Varredura somente leitura: nada é movido nem apagado sem a sua decisão.</div>
     </div>
   </aside>
@@ -194,6 +194,10 @@
         <span id="juntar-status" style="color:var(--muted)">A mesma pessoa em fases diferentes pode virar dois rostinhos — junta os dois e vira uma só.</span>
       </div>
       <div class="pessoas" id="grade-pessoas"></div>
+      <div class="linha" style="margin-top:20px">
+        <button class="btn sec" id="pessoas-todos" style="display:none">Mostrar todos</button>
+        <span id="pessoas-todos-txt" style="color:var(--muted)"></span>
+      </div>
     </section>
 
     <!-- DETALHE DA PESSOA -->
@@ -435,44 +439,74 @@ async function carregarInicio(){
 }
 
 /* ---------- pessoas ---------- */
-let pessoasCache = [], juntando=false, selecionados=[];
+let pessoasCache = [], juntando=false, selecionados=[], mostrarTodos=false;
+const fmtN = n => Number(n||0).toLocaleString("pt-BR");
 function pessoaHTML(p){
+  const contagem = p.rostos && p.rostos!==p.fotos
+    ? `${fmtN(p.fotos)} foto(s) · ${fmtN(p.rostos)} rostinho(s)` : `${fmtN(p.fotos)} foto(s)`;
   return `<div class="pessoa ${selecionados.includes(p.id)?"selecionada":""}" data-pessoa="${p.id}">
     <img class="rosto" loading="lazy" src="${capaURL(p)}" alt="">
     ${p.nome ? `<div class="nome">${esc(p.nome)}</div>` : `<div class="nomear">Adicionar nome</div>`}
-    <div class="qtd">${p.fotos} foto(s)</div></div>`;
+    <div class="qtd">${contagem}</div></div>`;
+}
+function desenharPessoas(){
+  // grupinhos de 1-2 fotos ficam atrás do "mostrar todos" (a tela não vira
+  // uma parede de milhares de rostinhos); nomeada ou selecionada sempre aparece
+  const principais = pessoasCache.filter(p=>p.fotos>=3 || p.nome || selecionados.includes(p.id));
+  const grupinhos = pessoasCache.length - principais.length;
+  const visiveis = mostrarTodos ? pessoasCache : principais;
+  $("#grade-pessoas").innerHTML = visiveis.map(pessoaHTML).join("");
+  document.querySelectorAll("#grade-pessoas [data-pessoa]").forEach(el=>
+    el.onclick=()=>clicarPessoa(el.dataset.pessoa));
+  const btn=$("#pessoas-todos");
+  btn.style.display = grupinhos ? "" : "none";
+  btn.textContent = mostrarTodos ? "Esconder grupinhos" : `Mostrar todos (+${fmtN(grupinhos)})`;
+  $("#pessoas-todos-txt").textContent = grupinhos
+    ? (mostrarTodos ? "mostrando também os grupinhos de 1-2 fotos"
+                    : `${fmtN(grupinhos)} grupinho(s) de 1-2 fotos escondido(s)`) : "";
+}
+async function clicarPessoa(id){
+  if(!juntando) return abrirPessoa(id);
+  selecionados = selecionados.includes(id) ? selecionados.filter(x=>x!==id) : [...selecionados,id];
+  if(selecionados.length<2){
+    $("#juntar-status").textContent = selecionados.length
+      ? "Um escolhido ✅ Agora clica no outro rostinho da mesma pessoa."
+      : "Clica nos dois rostinhos da mesma pessoa.";
+    desenharPessoas();
+    return;
+  }
+  const ids=[...selecionados];
+  $("#juntar-status").textContent = "Juntando…";
+  try{
+    const r = await fetch("/api/pessoa/juntar",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({ids})}).then(r=>r.json());
+    selecionados=[]; juntando=false;
+    await carregarPessoas();
+    $("#juntar-status").textContent = r.ok
+      ? "Juntado! Agora é uma pessoa só, somando as fases. 🎉"
+      : (r.erro||"Não consegui juntar. Tenta de novo?");
+  }catch(e){
+    selecionados=[]; juntando=false; desenharPessoas();
+    $("#juntar-status").textContent = "Não consegui juntar (erro de comunicação). Tenta de novo?";
+  }
 }
 async function carregarPessoas(){
   const r = await fetch("/api/pessoas").then(r=>r.json());
   pessoasCache = r.pessoas;
   const comNome = pessoasCache.filter(p=>p.nome).length;
   $("#pessoas-sub").textContent = pessoasCache.length
-    ? `${pessoasCache.length} pessoas · ${comNome} com nome — clica num rostinho para ver as fotos, dar nome e cadastrar o nascimento.`
-    : "Nenhum rostinho ainda. Roda a varredura e clica em “Procurar rostinhos”.";
-  $("#grade-pessoas").innerHTML = pessoasCache.map(pessoaHTML).join("");
-  document.querySelectorAll("#grade-pessoas [data-pessoa]").forEach(el=>el.onclick=async()=>{
-    const id = el.dataset.pessoa;
-    if(!juntando) return abrirPessoa(id);
-    selecionados = selecionados.includes(id) ? selecionados.filter(x=>x!==id) : [...selecionados,id];
-    if(selecionados.length===2){
-      const r = await fetch("/api/pessoa/juntar",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({ids:selecionados})}).then(r=>r.json());
-      selecionados=[]; juntando=false;
-      $("#juntar-status").textContent = r.ok ? "Juntado! Agora é uma pessoa só, somando as fases. 🎉" : (r.erro||"Não consegui juntar.");
-      carregarPessoas();
-    } else {
-      $("#juntar-status").textContent = selecionados.length ? "Agora clica no outro rostinho da mesma pessoa." : "Clica nos dois rostinhos da mesma pessoa.";
-      $("#grade-pessoas").innerHTML = pessoasCache.map(pessoaHTML).join("");
-      document.querySelectorAll("#grade-pessoas [data-pessoa]").forEach(e2=>e2.onclick=el.onclick);
-    }
-  });
+    ? `${fmtN(pessoasCache.length)} pessoas · ${fmtN(comNome)} com nome — clica num rostinho para ver as fotos, dar nome e cadastrar o nascimento.`
+    : "Nenhum rostinho ainda. Roda a varredura e clica em \u201cProcurar rostinhos\u201d.";
+  desenharPessoas();
 }
+$("#pessoas-todos").onclick=()=>{ mostrarTodos=!mostrarTodos; desenharPessoas(); };
 $("#juntar-fases").onclick=()=>{
   juntando=!juntando; selecionados=[];
+  if(juntando) mostrarTodos=true;  // a outra fase pode ser um grupinho escondido
   $("#juntar-status").textContent = juntando
     ? "Clica nos dois rostinhos da mesma pessoa."
     : "A mesma pessoa em fases diferentes pode virar dois rostinhos — junta os dois e vira uma só.";
-  carregarPessoas();
+  desenharPessoas();
 };
 
 /* ---------- detalhe da pessoa ---------- */
@@ -481,7 +515,7 @@ async function abrirPessoa(id){
   const todas = [...pessoasCache, ...(await fetch("/api/pessoas?tipo=pet").then(r=>r.json())).pessoas];
   pessoaAtual = todas.find(p=>p.id===id) || {id, nome:"", nascimento:"", fotos:0, capa:null};
   $("#pessoa-titulo").textContent = pessoaAtual.nome || "Sem nome ainda";
-  $("#pessoa-sub").textContent = `${pessoaAtual.fotos} foto(s) · ${pessoaAtual.rostos||""} rostinho(s)`;
+  $("#pessoa-sub").textContent = `${fmtN(pessoaAtual.fotos)} foto(s) · ${fmtN(pessoaAtual.rostos)} rostinho(s)`;
   $("#pessoa-nome").value = pessoaAtual.nome || "";
   $("#pessoa-nascimento").value = pessoaAtual.nascimento || "";
   $("#pessoa-status").textContent = "";

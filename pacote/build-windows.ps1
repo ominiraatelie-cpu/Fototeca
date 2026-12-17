@@ -1,8 +1,8 @@
 # Gera o Fototeca.exe para Windows — sem precisar de Python no PC de quem instala.
 # Roda numa máquina Windows ou no GitHub Actions (windows-latest).
-# Uso: .\pacote\build-windows.ps1 [-Versao 1.0.3] [-PularInstalacao]
+# Uso: .\pacote\build-windows.ps1 [-Versao 1.0.4] [-PularInstalacao]
 param(
-  [string]$Versao = "1.0.3",
+  [string]$Versao = "1.0.4",
   [switch]$PularInstalacao
 )
 $ErrorActionPreference = "Stop"

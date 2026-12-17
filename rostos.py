@@ -22,10 +22,21 @@ import uuid
 from pathlib import Path
 
 # Limiar de cosseno do SFace: a recomendação do OpenCV é 0,363 para
-# "mesma pessoa". Usamos um pouco acima para agrupar sem misturar
-# pessoas diferentes; fase de criança que separar, a usuária junta.
-LIMIAR_AGRUPAR = 0.40
+# "mesma pessoa" (face x face). Para AGRUPAR, comparar face com o
+# centroide cru do grupo não funciona em biblioteca grande: o centroide
+# vira uma "cara média" parecida com todo mundo (medido na biblioteca
+# real da Su, 17/12/2026: 76.819 rostos viraram 4.154 grupos, com
+# centroides de grupos diferentes a 0,83+ de semelhança).
+# Agrupamento v2 (reagrupar): embeddings centrados na média global e
+# renormalizados, greedy por qualidade com limiar 0,25 e trava
+# cannot-link (dois rostos da MESMA foto nunca caem no mesmo grupo —
+# são pessoas diferentes), depois fusão de centroides a 0,35 também
+# com cannot-link. No índice real: 4.154 -> 427 grupos, maior grupo
+# estável, zero colisão de mesma foto (antes 2,64% dos pares).
+LIMIAR_AGRUPAR = 0.25
+LIMIAR_FUNDIR = 0.35
 LIMIAR_ACHAR = 0.363
+VERSAO_AGRUPAMENTO = 2
 
 
 class MotorRostos:
@@ -171,18 +182,37 @@ class MotorRostos:
                 yield {"id": f"{hashlib.sha1(caminho.encode()).hexdigest()[:12]}:{i}",
                        "caminho": caminho, **f}
 
+    def _centrado(self, emb):
+        """Embedding no espaço centrado (média global removida)."""
+        import numpy as np
+        v = np.array(emb, dtype=float)
+        media = self.dados.get("media_global")
+        if media:
+            v = v - np.array(media, dtype=float)
+        n = float(np.linalg.norm(v)) or 1.0
+        return v / n
+
     def _atribuir(self, face):
-        """Coloca a face no grupo mais parecido ou cria grupo novo."""
+        """Coloca a face no grupo mais parecido ou cria grupo novo.
+
+        Com média global conhecida (depois do primeiro reagrupar),
+        compara no espaço centrado. O cannot-link da mesma foto e a
+        fusão fina acontecem no reagrupar() ao fim da varredura.
+        """
+        import numpy as np
+        v = self._centrado(face["emb"])
         melhor, melhor_nota = None, LIMIAR_AGRUPAR
         for p in self.dados["pessoas"]:
             if p.get("tipo") == "ignorado":
                 continue
-            nota = self._cosseno(face["emb"], p["centroide"])
+            centro = p.get("centroide_centrado") or p["centroide"]
+            nota = float(np.dot(v, np.array(centro, dtype=float)))
             if nota > melhor_nota:
                 melhor, melhor_nota = p, nota
         if melhor is None:
             melhor = {"id": uuid.uuid4().hex[:12], "nome": "", "nascimento": "",
-                      "tipo": "pessoa", "faces": [], "centroide": face["emb"]}
+                      "tipo": "pessoa", "faces": [], "centroide": face["emb"],
+                      "centroide_centrado": [round(float(x), 5) for x in v]}
             self.dados["pessoas"].append(melhor)
         if face["id"] not in melhor["faces"]:
             melhor["faces"].append(face["id"])
@@ -195,7 +225,160 @@ class MotorRostos:
             p["faces"] = [i for i in p["faces"] if i in por_id]
             if embs:
                 p["centroide"] = self._centroide(embs)
+                import numpy as np
+                v = np.mean([self._centrado(e) for e in embs], axis=0)
+                v = v / (float(np.linalg.norm(v)) or 1.0)
+                p["centroide_centrado"] = [round(float(x), 5) for x in v]
         self.dados["pessoas"] = [p for p in self.dados["pessoas"] if p["faces"]]
+
+
+    # ---------- reagrupamento v2 (a partir dos embeddings salvos) ----------
+    def reagrupar(self):
+        """Reagrupa todas as faces já indexadas, sem reler foto nenhuma.
+
+        Preserva nome/nascimento/tipo (pet/ignorado) pelo grupo antigo
+        com maior sobreposição de faces, e reaproveita o id desse grupo
+        quando possível. Backup do índice antes, uma vez por versão.
+        """
+        import numpy as np
+        with self._trava:
+            faces = list(self._faces())
+            if not faces:
+                self.dados["versao_agrupamento"] = VERSAO_AGRUPAMENTO
+                return {"ok": True, "pessoas": 0}
+            if self.arquivo.is_file():
+                backup = self.arquivo.with_name(
+                    f"rostos-antes-reagrupar-v{VERSAO_AGRUPAMENTO}.json")
+                if not backup.is_file():
+                    backup.write_bytes(self.arquivo.read_bytes())
+            embs = np.array([f["emb"] for f in faces], dtype=float)
+            media = embs.mean(axis=0)
+            centrados = embs - media
+            normas = np.linalg.norm(centrados, axis=1, keepdims=True)
+            centrados = centrados / np.where(normas == 0, 1.0, normas)
+            # qualidade primeiro: nota alta e rosto grande viram semente
+            ordem = sorted(range(len(faces)), key=lambda i: (
+                0 if (faces[i].get("nota", 0) >= 0.85
+                      and min(faces[i]["caixa"][2], faces[i]["caixa"][3]) >= 60) else 1,
+                -(faces[i].get("nota", 0)
+                  * min(min(faces[i]["caixa"][2], faces[i]["caixa"][3]), 200))))
+            somas = []          # soma dos vetores centrados por grupo
+            tamanhos = []
+            fotos_do_grupo = []  # cannot-link: caminhos já no grupo
+            grupo_de = [-1] * len(faces)
+            grupos_da_foto = {}  # caminho -> grupos já com rosto dessa foto
+            matriz = np.zeros((0, embs.shape[1]))
+            for i in ordem:
+                v = centrados[i]
+                caminho = faces[i]["caminho"]
+                melhor, melhor_nota = -1, LIMIAR_AGRUPAR
+                if len(somas):
+                    notas = matriz @ v
+                    for g in grupos_da_foto.get(caminho, ()):  # cannot-link
+                        notas[g] = -1.0
+                    g = int(np.argmax(notas))
+                    if notas[g] > melhor_nota:
+                        melhor, melhor_nota = g, float(notas[g])
+                if melhor < 0:
+                    somas.append(v.copy()); tamanhos.append(1)
+                    fotos_do_grupo.append({caminho})
+                    grupo_de[i] = len(somas) - 1
+                    grupos_da_foto.setdefault(caminho, []).append(grupo_de[i])
+                    matriz = np.vstack([matriz, v]) if len(matriz) else v.reshape(1, -1).copy()
+                else:
+                    grupo_de[i] = melhor
+                    somas[melhor] += v; tamanhos[melhor] += 1
+                    fotos_do_grupo[melhor].add(caminho)
+                    grupos_da_foto.setdefault(caminho, []).append(melhor)
+                    c = somas[melhor]
+                    matriz[melhor] = c / (float(np.linalg.norm(c)) or 1.0)
+            # fusão de centroides parecidos, também com cannot-link
+            pai = list(range(len(somas)))
+            def raiz(x):
+                while pai[x] != x:
+                    pai[x] = pai[pai[x]]; x = pai[x]
+                return x
+            if len(somas) > 1:
+                sims = matriz @ matriz.T
+                arestas = [(float(sims[a, b]), a, b)
+                           for a in range(len(somas)) for b in range(a + 1, len(somas))
+                           if sims[a, b] >= LIMIAR_FUNDIR]
+                for _, a, b in sorted(arestas, reverse=True):
+                    ra, rb = raiz(a), raiz(b)
+                    if ra == rb or fotos_do_grupo[ra] & fotos_do_grupo[rb]:
+                        continue
+                    ca = somas[ra] / (float(np.linalg.norm(somas[ra])) or 1.0)
+                    cb = somas[rb] / (float(np.linalg.norm(somas[rb])) or 1.0)
+                    if float(ca @ cb) < LIMIAR_FUNDIR:
+                        continue
+                    somas[ra] += somas[rb]; tamanhos[ra] += tamanhos[rb]
+                    fotos_do_grupo[ra] |= fotos_do_grupo[rb]
+                    pai[rb] = ra
+            # monta grupos novos preservando metadados dos antigos
+            antigos = self.dados["pessoas"]
+            dono_antigo = {}
+            for p in antigos:
+                for fid in p["faces"]:
+                    dono_antigo[fid] = p
+            membros = {}
+            for i, f in enumerate(faces):
+                membros.setdefault(raiz(grupo_de[i]), []).append(i)
+            usados = set()
+            novas = []
+            for g, idxs in sorted(membros.items(), key=lambda kv: -len(kv[1])):
+                sobreposicao = {}
+                for i in idxs:
+                    p = dono_antigo.get(faces[i]["id"])
+                    if p:
+                        sobreposicao[p["id"]] = sobreposicao.get(p["id"], 0) + 1
+                # metadado: grupo antigo nomeado/pet/ignorado com maior
+                # sobreposição; senão o de maior sobreposição qualquer
+                por_id = {p["id"]: p for p in antigos}
+                candidatos = sorted(sobreposicao.items(), key=lambda kv: -kv[1])
+                escolhido = next((por_id[pid] for pid, _ in candidatos
+                                  if por_id[pid].get("nome")
+                                  or por_id[pid].get("tipo", "pessoa") != "pessoa"),
+                                 por_id[candidatos[0][0]] if candidatos else None)
+                pid = escolhido["id"] if escolhido and escolhido["id"] not in usados \
+                    else uuid.uuid4().hex[:12]
+                usados.add(pid)
+                soma = somas[g]
+                centro_centrado = soma / (float(np.linalg.norm(soma)) or 1.0)
+                novas.append({
+                    "id": pid,
+                    "nome": escolhido.get("nome", "") if escolhido else "",
+                    "nascimento": escolhido.get("nascimento", "") if escolhido else "",
+                    "tipo": escolhido.get("tipo", "pessoa") if escolhido else "pessoa",
+                    "faces": [faces[i]["id"] for i in idxs],
+                    "centroide": [round(float(x), 5)
+                                  for x in self._centroide([faces[i]["emb"] for i in idxs])],
+                    "centroide_centrado": [round(float(x), 5) for x in centro_centrado],
+                })
+            self.dados["pessoas"] = novas
+            self.dados["media_global"] = [round(float(x), 6) for x in media]
+            self.dados["versao_agrupamento"] = VERSAO_AGRUPAMENTO
+            self.salvar()
+            return {"ok": True, "pessoas": len(novas), "faces": len(faces)}
+
+    def precisa_reagrupar(self):
+        return (self.dados.get("versao_agrupamento", 1) < VERSAO_AGRUPAMENTO
+                and any(r.get("faces") for r in self.dados["arquivos"].values()))
+
+    def reagrupar_em_segundo_plano(self):
+        """Na abertura, índice antigo reagrupa sozinho (sem reler fotos)."""
+        if not self.precisa_reagrupar() or self.estado["rodando"]:
+            return {"ok": True, "precisava": False}
+        self.estado = {**self.estado, "rodando": True, "etapa": "agrupando pessoas"}
+        def rodar():
+            try:
+                self.reagrupar()
+                self.estado["etapa"] = "pronto"
+            except Exception as e:
+                self.estado["erro"] = str(e)
+            finally:
+                self.estado["rodando"] = False
+        threading.Thread(target=rodar, daemon=True).start()
+        return {"ok": True, "precisava": True}
 
     # ---------- varredura de rostos (incremental, pausável) ----------
     def iniciar(self, itens):
@@ -246,9 +429,8 @@ class MotorRostos:
                     if (n + 1) % 25 == 0:
                         self._recalcular_centroides()
                         self.salvar()
-            with self._trava:
-                self._recalcular_centroides()
-                self.salvar()
+            self.estado["etapa"] = "agrupando pessoas"
+            self.reagrupar()
             self.estado["etapa"] = "pronto"
         except Exception as e:  # nunca derruba o programa
             self.estado["erro"] = str(e)
@@ -307,6 +489,10 @@ class MotorRostos:
 
     def juntar(self, ids):
         """Junta fases: os grupos viram uma pessoa só (nome/nascimento do 1º nomeado)."""
+        with self._trava:
+            return self._juntar(ids)
+
+    def _juntar(self, ids):
         grupos = [p for p in self.dados["pessoas"] if p["id"] in ids]
         if len(grupos) < 2:
             return {"erro": "escolha dois rostinhos"}
@@ -323,7 +509,10 @@ class MotorRostos:
         destino["tipo"] = "pessoa"
         self._recalcular_centroides()
         self.salvar()
-        return {"ok": True, "id": destino["id"], "nome": destino.get("nome", "")}
+        por_id = {f["id"]: f for f in self._faces()}
+        fotos = len({por_id[i]["caminho"] for i in destino["faces"] if i in por_id})
+        return {"ok": True, "id": destino["id"], "nome": destino.get("nome", ""),
+                "fotos": fotos, "rostos": len(destino["faces"])}
 
     def definir_tipo(self, pessoa_id, tipo):
         """tipo: pessoa | pet | ignorado ('não é pessoa')."""

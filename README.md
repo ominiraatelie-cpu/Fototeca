@@ -1,4 +1,4 @@
-# Fototeca — v1.0.3
+# Fototeca — v1.0.4
 
 Programa de PC (Windows) que organiza a fototeca da família **sem mandar
 nenhuma foto para a internet**: tudo roda local, em `127.0.0.1`, no PC de
@@ -40,7 +40,7 @@ quadro do meio; miniatura de vídeo é um ícone 🎬.
 
 ## Como rodar
 
-- **Usuária final:** instalador `Fototeca-Instalador-1.0.3.exe`
+- **Usuária final:** instalador `Fototeca-Instalador-1.0.4.exe`
   (próximo, próximo, concluir) — sem Python, sem conta. Primeira abertura
   pergunta a pasta das fotos e a das duplicadas e já começa a varredura.
   Dados de cada pessoa em `%LOCALAPPDATA%\Fototeca`.
@@ -68,5 +68,5 @@ python testes/testar_icone.py       # ícone aprovado, atalho sem disquete
 
 Os testes usam só imagens sintéticas/fictícias — nunca fotos reais.
 
-Ícone da v1.0.3: duas fotinhas sobrepostas com coração, fundo escuro
+Ícone da v1.0.4: duas fotinhas sobrepostas com coração, fundo escuro
 (aprovado pela Su); o atalho aponta para ele explicitamente.

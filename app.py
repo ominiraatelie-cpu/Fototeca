@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Fototeca — v1.0.3
+Fototeca — v1.0.4
 
 Programa de PC (Windows) que organiza a fototeca da família sem mandar
 nenhuma foto para a internet: roda só em 127.0.0.1, no PC de quem usa.
@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 # pasta do usuário (%LOCALAPPDATA%\Fototeca no Windows), para o programa
 # funcionar em qualquer PC só instalando, sem Python nem Docker.
 EMPACOTADO = getattr(sys, "frozen", False) or os.environ.get("FOTOTECA_INSTALADO") == "1"
-VERSAO = "1.0.3"
+VERSAO = "1.0.4"
 # Fonte do botão Atualizar: GitHub Releases do repositório da Fototeca.
 # Se o repositório for privado, a API sem login não enxerga as releases e
 # o botão avisa com honestidade (ver RELATORIO). Dá para trocar pela
@@ -64,6 +64,7 @@ MODO_JANELA = "servidor"  # nativa | navegador | servidor (sem abrir nada)
 try:
     from rostos import MotorRostos
     MOTOR = MotorRostos(BASE / "modelos", DADOS)
+    MOTOR.reagrupar_em_segundo_plano()  # índice antigo: reagrupa sem reler fotos
 except Exception:
     MOTOR = None
 

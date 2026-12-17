@@ -140,7 +140,7 @@
     </nav>
     <div class="rodape-menu">
       <button class="btn" id="btn-atualizar" style="width:100%;margin-bottom:10px">🔄 Atualizar</button>
-      <div id="atualizar-status">Versão 1.0.5<br>
+      <div id="atualizar-status">Versão 1.0.6<br>
       Varredura somente leitura: nada é movido nem apagado sem a sua decisão.</div>
     </div>
   </aside>
@@ -724,13 +724,16 @@ async function exatasEmLote(){
   alert(`${r.movidos.length} cópia(s) movida(s) para ${r.pasta}. Revisa na Quarentena quando quiser.`);
   ir("quarentena");
 }
-function mandarProTinder(){
+function montarFila(){
   fila = gruposReais.filter(g=>g.itens.length>=2).map(g=>({
     titulo: g.itens.length>2 ? `Grupo com ${g.itens.length} parecidas` : "Fotos parecidas",
     libera: g.libera_bytes, real:true,
     a: itemReal(g.itens[0]), b: itemReal(g.itens[1]),
     caminhos: g.itens.map(i=>i.caminho)
   }));
+}
+function mandarProTinder(){
+  montarFila();
   reiniciarTinder(); ir("tinder");
   $("#tinder-sub").textContent = "Grupos reais da sua varredura. Nada é apagado no clique.";
 }
@@ -912,7 +915,19 @@ $("#assist-comecar").onclick=async()=>{
   $("#assistente").style.display="none"; ir("varredura");
   $("#varrer-btn").click();
 };
+/* Restaura a última varredura salva: fechar/abrir/atualizar não apaga
+   os grupos parecidos nem obriga varrer de novo. */
+async function restaurarVarredura(){
+  try{
+    const r = await fetch("/api/varrer/resultado").then(r=>r.ok?r.json():null);
+    if(r && !r.erro){
+      gruposReais = r.parecidas || []; exatasReais = r.exatas || [];
+      montarFila(); reiniciarTinder();
+    }
+  }catch(e){}
+}
 desenharTinder();
+restaurarVarredura();
 carregarInicio();
 statusRostos();
 if(location.hash) ir(location.hash.slice(1));

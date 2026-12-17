@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Fototeca — v1.0.5
+Fototeca — v1.0.6
 
 Programa de PC (Windows) que organiza a fototeca da família sem mandar
 nenhuma foto para a internet: roda só em 127.0.0.1, no PC de quem usa.
@@ -30,7 +30,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 # pasta do usuário (%LOCALAPPDATA%\Fototeca no Windows), para o programa
 # funcionar em qualquer PC só instalando, sem Python nem Docker.
 EMPACOTADO = getattr(sys, "frozen", False) or os.environ.get("FOTOTECA_INSTALADO") == "1"
-VERSAO = "1.0.5"
+VERSAO = "1.0.6"
 # Fonte do botão Atualizar: GitHub Releases do repositório da Fototeca.
 # Se o repositório for privado, a API sem login não enxerga as releases e
 # o botão avisa com honestidade (ver RELATORIO). Dá para trocar pela
@@ -95,6 +95,8 @@ def resumo() -> dict:
         "pessoas": len(pessoas),
         "pessoas_com_nome": len([p for p in pessoas if p["nome"]]),
         "quarentena": quarentena_status()["quantidade"],
+        "grupos_parecidos": len((carregar_resultado_varredura() or {}).get("parecidas", [])),
+        "grupos_exatos": len((carregar_resultado_varredura() or {}).get("exatas", [])),
         "rostos": MOTOR.status() if MOTOR else {"rodando": False},
         "ultimas": sorted(itens, key=lambda i: i.get("data_foto") or i.get("modificado") or "",
                            reverse=True)[:12],
@@ -352,7 +354,7 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
     avisar("Guardando o índice…", total, total)
     exatas.sort(key=lambda g: -g["libera_bytes"])
     parecidas.sort(key=lambda g: -g["libera_bytes"])
-    return {
+    resultado = {
         "pasta": str(raiz),
         "total_arquivos": len(arquivos),
         "total_bytes": sum(i["bytes"] for i in itens.values()),
@@ -362,7 +364,35 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
         "libera_exatas_bytes": sum(g["libera_bytes"] for g in exatas),
         "libera_parecidas_bytes": sum(g["libera_bytes"] for g in parecidas),
         "somente_leitura": True,
+        "quando": datetime.now().isoformat(timespec="seconds"),
     }
+    # Persiste para fechar/abrir (e atualizar) sem varrer de novo:
+    # o card de grupos parecidos não pode voltar para "—".
+    salvar_resultado_varredura(resultado)
+    return resultado
+
+
+def salvar_resultado_varredura(resultado: dict):
+    try:
+        temporario = DADOS / "varredura.json.tmp"
+        temporario.write_text(json.dumps(resultado, ensure_ascii=False),
+                              encoding="utf-8")
+        temporario.replace(DADOS / "varredura.json")
+    except OSError:
+        pass
+
+
+def carregar_resultado_varredura():
+    arquivo = DADOS / "varredura.json"
+    if not arquivo.is_file():
+        return None
+    try:
+        resultado = json.loads(arquivo.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if not isinstance(resultado, dict) or "parecidas" not in resultado:
+        return None
+    return resultado
 
 
 # Varredura em segundo plano com progresso para a tela acompanhar
@@ -401,6 +431,8 @@ def iniciar_varredura(pasta: str) -> dict:
 
 
 def status_varredura() -> dict:
+    if VARREDURA["resultado"] is None and not VARREDURA["rodando"]:
+        VARREDURA["resultado"] = carregar_resultado_varredura()
     return {"rodando": VARREDURA["rodando"], "etapa": VARREDURA["etapa"],
             "feitos": VARREDURA["feitos"], "total": VARREDURA["total"],
             "erro": VARREDURA["erro"],
@@ -842,6 +874,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(status_varredura())
         elif url.path == "/api/varrer/resultado":
             if VARREDURA["resultado"] is None:
+                VARREDURA["resultado"] = carregar_resultado_varredura()
+            if VARREDURA["resultado"] is None:
                 self._json({"erro": VARREDURA["erro"] or "Varredura ainda não terminou."}, 409)
             else:
                 self._json(VARREDURA["resultado"])
@@ -1081,8 +1115,22 @@ def abrir_janela_nativa(endereco: str) -> bool:
         return False
 
 
+def definir_identidade_windows():
+    """AppUserModelID próprio: a barra de tarefas agrupa/mostra a
+    Fototeca com o ícone embutido no exe, sem herdar ícone genérico."""
+    if not sys.platform.startswith("win"):
+        return
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            "AtelieOminira.Fototeca")
+    except Exception:
+        pass
+
+
 def main():
     global MODO_JANELA
+    definir_identidade_windows()
     porta = int(os.environ.get("PORTA", "8765"))
     # Se a porta estiver ocupada (já aberto), usa a próxima livre
     servidor = None

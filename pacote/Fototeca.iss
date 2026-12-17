@@ -1,10 +1,10 @@
 ; Instalador da Fototeca — instalar e pronto, em qualquer PC Windows (64 bits),
 ; sem Python. Compilar com Inno Setup 6 depois de gerar dist\Fototeca.exe:
-;   ISCC.exe /DAppVersao=1.0.5 pacote\Fototeca.iss
+;   ISCC.exe /DAppVersao=1.0.6 pacote\Fototeca.iss
 ; Os modelos de rosto (YuNet/SFace) já vão dentro do Fototeca.exe (PyInstaller).
 #define AppNome "Fototeca"
 #ifndef AppVersao
-  #define AppVersao "1.0.5"
+  #define AppVersao "1.0.6"
 #endif
 
 [Setup]
@@ -37,6 +37,9 @@ UninstallDisplayIcon={app}\fototeca.ico
 CloseApplications=force
 CloseApplicationsFilter=Fototeca.exe
 RestartApplications=no
+; Força o Windows a reler ícones (cache velho mostrava ícone genérico
+; na barra de tarefas mesmo com atalho/exe certos).
+ChangesAssociations=yes
 
 [Languages]
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
@@ -58,6 +61,7 @@ Name: "{group}\{#AppNome}"; Filename: "{app}\Fototeca.exe"; IconFilename: "{app}
 Name: "{autodesktop}\{#AppNome}"; Filename: "{app}\Fototeca.exe"; IconFilename: "{app}\fototeca.ico"; Tasks: desktopicon
 
 [Run]
+Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden nowait
 Filename: "{app}\Fototeca.exe"; Description: "Abrir a Fototeca agora"; Flags: nowait postinstall skipifsilent
 
 [Code]

@@ -1,8 +1,8 @@
 # Gera o Fototeca.exe para Windows — sem precisar de Python no PC de quem instala.
 # Roda numa máquina Windows ou no GitHub Actions (windows-latest).
-# Uso: .\pacote\build-windows.ps1 [-Versao 1.0.5] [-PularInstalacao]
+# Uso: .\pacote\build-windows.ps1 [-Versao 1.0.6] [-PularInstalacao]
 param(
-  [string]$Versao = "1.0.5",
+  [string]$Versao = "1.0.6",
   [switch]$PularInstalacao
 )
 $ErrorActionPreference = "Stop"
@@ -65,3 +65,19 @@ if (-not (Test-Path "dist\Fototeca.exe")) { throw "dist\Fototeca.exe não foi ge
 $tamanhoMB = [math]::Round((Get-Item "dist\Fototeca.exe").Length / 1MB, 1)
 Write-Host "Pronto: dist\Fototeca.exe (versão $Versao, $tamanhoMB MB)"
 Write-Host "Instalador: ISCC.exe /DAppVersao=$Versao pacote\Fototeca.iss"
+
+# Prova do ícone embutido: extrai o ícone DO EXE GERADO e confere o
+# coração rosa do desenho aprovado. Ícone genérico = build quebrado.
+Add-Type -AssemblyName System.Drawing
+$iconeExe = [System.Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path "dist\Fototeca.exe"))
+if (-not $iconeExe) { throw "Fototeca.exe sem ícone embutido" }
+$bitmap = $iconeExe.ToBitmap()
+$rosa = 0
+for ($x = 0; $x -lt $bitmap.Width; $x++) {
+  for ($y = 0; $y -lt $bitmap.Height; $y++) {
+    $c = $bitmap.GetPixel($x, $y)
+    if ($c.A -gt 200 -and $c.R -gt 220 -and $c.G -lt 130 -and $c.B -gt 90 -and $c.B -lt 170) { $rosa++ }
+  }
+}
+Write-Host "Ícone embutido no exe: $($bitmap.Width)x$($bitmap.Height), $rosa pixels do coração rosa"
+if ($rosa -lt 20) { throw "Ícone embutido no Fototeca.exe não é o aprovado (coração rosa ausente)" }

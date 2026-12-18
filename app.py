@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Fototeca — v1.0.14
+Fototeca — v1.0.15
 
 Programa de PC (Windows) que organiza a fototeca da família sem mandar
 nenhuma foto para a internet: roda só em 127.0.0.1, no PC de quem usa.
@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 # pasta do usuário (%LOCALAPPDATA%\Fototeca no Windows), para o programa
 # funcionar em qualquer PC só instalando, sem Python nem Docker.
 EMPACOTADO = getattr(sys, "frozen", False) or os.environ.get("FOTOTECA_INSTALADO") == "1"
-VERSAO = "1.0.14"
+VERSAO = "1.0.15"
 # Fonte do botão Atualizar: GitHub Releases do repositório da Fototeca.
 # Se o repositório for privado, a API sem login não enxerga as releases e
 # o botão avisa com honestidade (ver RELATORIO). Dá para trocar pela
@@ -1178,13 +1178,127 @@ def medir_nitidez(caminho: str):
 
 def qualidade_foto(caminho: str) -> dict:
     """Nitidez do par das Duplicadas; só arquivo do índice/varredura."""
-    conhecidos = {it["caminho"] for it in itens_do_indice()}
-    resultado = carregar_resultado_varredura() or {}
-    for grupo in resultado.get("parecidas", []) + resultado.get("exatas", []):
-        conhecidos.update(it["caminho"] for it in grupo.get("itens", []))
-    if caminho not in conhecidos:
+    if _normalizar_caminho(caminho) not in _caminhos_conhecidos():
         return {"erro": "foto fora do índice"}
     return {"caminho": caminho, "nitidez": medir_nitidez(caminho)}
+
+
+# ---------- abrir a pasta da foto (caminho da foto) ----------
+# Pergunta da Su (18/12/2026): "como faz pra abrir o caminho da
+# foto??" — não havia jeito claro. Agora toda foto tem "📂 Abrir
+# pasta da foto" (Explorer na pasta, arquivo selecionado) e
+# "Copiar caminho". O backend SÓ abre caminho que está no índice
+# (índice da varredura, grupos guardados ou manifesto da
+# quarentena): caminho arbitrário vindo da tela é recusado, pra
+# tela nunca virar um "abre qualquer arquivo do PC".
+_cache_caminhos = {"chave": None, "mapa": {}}
+
+
+def _normalizar_caminho(caminho) -> str:
+    texto = str(caminho or "").strip().strip('"')
+    if not texto:
+        return ""
+    return os.path.normcase(os.path.abspath(texto))
+
+
+def _caminhos_conhecidos() -> dict:
+    """Mapa caminho normalizado -> caminho como está no índice.
+
+    Cacheado pela data/tamanho dos arquivos de dados: o índice da
+    Su tem dezenas de milhares de fotos e reler tudo a cada clique
+    no botão pesaria sem necessidade.
+    """
+    arquivos = [DADOS / "indice.json", DADOS / "varredura.json",
+                DADOS / "quarentena.json"]
+    chave = [str(DADOS)]
+    for arquivo in arquivos:
+        try:
+            st = arquivo.stat()
+            chave.append((arquivo.name, st.st_mtime_ns, st.st_size))
+        except OSError:
+            chave.append((arquivo.name, None, None))
+    chave = tuple(chave)
+    if _cache_caminhos["chave"] == chave:
+        return _cache_caminhos["mapa"]
+    mapa = {}
+
+    def registrar(caminho):
+        if caminho:
+            mapa.setdefault(_normalizar_caminho(caminho), str(caminho))
+
+    for it in itens_do_indice():
+        registrar(it.get("caminho"))
+    try:
+        resultado = json.loads(
+            (DADOS / "varredura.json").read_text(encoding="utf-8"))
+    except Exception:
+        resultado = {}
+    if isinstance(resultado, dict):
+        for grupo in (resultado.get("parecidas", [])
+                      + resultado.get("exatas", [])):
+            for it in grupo.get("itens", []):
+                registrar(it.get("caminho"))
+    for entrada in ler_manifesto():
+        registrar(entrada.get("origem"))
+        registrar(entrada.get("destino"))
+    _cache_caminhos.update({"chave": chave, "mapa": mapa})
+    return mapa
+
+
+def comando_abrir_pasta(caminho: str, somente_pasta: bool = False,
+                        plataforma: str = None) -> list:
+    """Comando do explorador de arquivos, com a foto selecionada."""
+    plataforma = plataforma or sys.platform
+    if plataforma.startswith("win"):
+        if somente_pasta:
+            return ["explorer.exe", caminho]
+        return ["explorer.exe", f"/select,{caminho}"]
+    if plataforma == "darwin":
+        return ["open", caminho] if somente_pasta else ["open", "-R", caminho]
+    pasta = caminho if somente_pasta else str(Path(caminho).parent)
+    return ["xdg-open", pasta]
+
+
+def _lancar_explorador(comando: list):
+    # O explorer.exe devolve código 1 mesmo quando abre certo:
+    # lança e não espera nem confere código de saída.
+    subprocess.Popen(comando, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     close_fds=True)
+
+
+def abrir_pasta_foto(caminho: str, abrir=None) -> dict:
+    """Abre a pasta da foto com o arquivo selecionado.
+
+    Só caminho do índice; arquivo que sumiu mas a pasta continua lá
+    abre a pasta e avisa, sem fingir que selecionou a foto.
+    """
+    if not str(caminho or "").strip():
+        return {"erro": "Informe a foto."}
+    original = _caminhos_conhecidos().get(_normalizar_caminho(caminho))
+    if not original:
+        return {"erro": "Essa foto não está no índice da Fototeca, "
+                        "então não abro o caminho dela."}
+    foto = Path(original)
+    lancar = abrir or _lancar_explorador
+    try:
+        if foto.is_file():
+            lancar(comando_abrir_pasta(original))
+            return {"ok": True, "caminho": original,
+                    "pasta": str(foto.parent), "selecionou": True,
+                    "mensagem": "Abri a pasta com a foto selecionada 📂"}
+        if foto.parent.is_dir():
+            lancar(comando_abrir_pasta(str(foto.parent),
+                                       somente_pasta=True))
+            return {"ok": True, "caminho": original,
+                    "pasta": str(foto.parent), "selecionou": False,
+                    "mensagem": "Essa foto não está mais nessa pasta "
+                                "(foi movida ou apagada fora da Fototeca). "
+                                "Abri a pasta pra você conferir."}
+    except OSError as e:
+        return {"erro": f"Não consegui abrir a pasta: {e}"}
+    return {"erro": "Não achei mais essa pasta — o disco pode estar "
+                    "desligado ou desconectado."}
 
 
 # ---------------- quarentena (FOTOTECA - DUPLICADAS) ----------------
@@ -1993,6 +2107,15 @@ class Handler(BaseHTTPRequestHandler):
                                    for f in resultado["fotos"] if f["caminho"] in por_caminho]
             resultado["rostos_na_referencia"] = len(faces)
             self._json(resultado)
+        elif url.path == "/api/foto/abrir-pasta":
+            tamanho = int(self.headers.get("Content-Length", 0))
+            try:
+                corpo = json.loads(self.rfile.read(tamanho) or b"{}")
+            except Exception:
+                return self._json({"erro": "json inválido"}, 400)
+            # Só abre caminho que está no índice (ver abrir_pasta_foto)
+            resultado = abrir_pasta_foto(corpo.get("caminho", ""))
+            self._json(resultado, 400 if resultado.get("erro") else 200)
         elif url.path.startswith("/api/rostos/") or url.path.startswith("/api/pessoa/"):
             tamanho = int(self.headers.get("Content-Length", 0))
             try:

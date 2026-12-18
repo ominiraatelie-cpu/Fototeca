@@ -1,4 +1,4 @@
-# Fototeca — v1.0.14
+# Fototeca — v1.0.15
 
 Programa de PC (Windows) que organiza a fototeca da família **sem mandar
 nenhuma foto para a internet**: tudo roda local, em `127.0.0.1`, no PC de
@@ -49,6 +49,16 @@ reversível).
   com manifesto de origem/destino, **Restaurar tudo** e
   **Apagar tudo de uma vez** só do que o programa moveu e registrou.
   Nada é apagado sem a revisão final da usuária.
+- **Caminho da foto em toda foto**: botão escrito **📂 Abrir pasta
+  da foto** (abre a pasta no Explorer com o arquivo selecionado) e
+  **Copiar caminho** (caminho completo) nas grades (Biblioteca,
+  página da pessoa, Linha do tempo, Buscar por idade, Achar por
+  foto, Início, busca), nas candidatas das Duplicadas (com o
+  caminho completo escrito embaixo da foto), na lista de grupos da
+  varredura e na foto grande, que mostra o caminho completo na
+  legenda. O programa só abre caminho que está no índice dele —
+  caminho arbitrário vindo da tela é recusado; foto que sumiu da
+  pasta abre a pasta e avisa, sem fingir que selecionou.
 - **Setinha de ocultar/mostrar** em cada bloco grande (Pessoas, Pra
   revisar, Fotos da pessoa, cada mês da Biblioteca, cada ano da Linha
   do tempo, resultados): título com nome e contagem continua visível
@@ -69,7 +79,7 @@ quadro do meio; miniatura de vídeo é um ícone 🎬.
 
 ## Como rodar
 
-- **Usuária final:** instalador `Fototeca-Instalador-1.0.14.exe`
+- **Usuária final:** instalador `Fototeca-Instalador-1.0.15.exe`
   (próximo, próximo, concluir) — sem Python, sem conta. Primeira abertura
   pergunta a pasta das fotos e a das duplicadas e já começa a varredura.
   Dados de cada pessoa em `%LOCALAPPDATA%\Fototeca`.
@@ -95,6 +105,7 @@ python testes/testar_rostos.py      # detectar, agrupar, juntar, pet, achar
 python testes/testar_icone.py       # ícone aprovado, atalho sem disquete
 python testes/testar_decisoes_duplicadas.py  # decisão guardada não volta
 python testes/testar_atualizacao.py # atualizar fecha, instala e reabre
+python testes/testar_abrir_pasta.py # abrir pasta/copiar caminho, só do índice
 ```
 
 Os testes usam só imagens sintéticas/fictícias — nunca fotos reais.

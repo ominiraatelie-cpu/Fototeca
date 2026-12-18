@@ -74,9 +74,17 @@
   .foto{cursor:pointer}
   .candidata .img{cursor:pointer}
   .foto-acoes{position:absolute;right:6px;bottom:6px;display:flex;gap:4px;z-index:3}
-  .foto-acoes button{background:rgba(5,8,14,.78);color:#fff;border:1px solid rgba(255,255,255,.35);
-    border-radius:99px;padding:4px 9px;font-size:11.5px;font-weight:700;cursor:pointer}
+  /* caminho da foto em toda foto (pergunta da Su: "como faz pra
+     abrir o caminho da foto??"): botões escritos, canto de cima */
+  .foto-caminho-acoes{position:absolute;right:6px;top:6px;display:flex;flex-direction:column;
+    gap:4px;align-items:flex-end;z-index:3}
+  .foto-acoes button,.foto-caminho-acoes button{background:rgba(5,8,14,.78);color:#fff;
+    border:1px solid rgba(255,255,255,.35);border-radius:99px;padding:4px 9px;
+    font-size:11.5px;font-weight:700;cursor:pointer;white-space:nowrap}
   .foto-acoes button:hover{background:var(--rosa);border-color:var(--rosa)}
+  .foto-caminho-acoes button:hover{background:var(--azul);border-color:var(--azul)}
+  .caminho-completo{word-break:break-all;color:var(--muted);font-size:13px}
+  .candidata .caminho-acoes{margin-top:10px}
   #foto-grande{position:fixed;inset:0;background:rgba(5,8,14,.92);display:none;
     align-items:center;justify-content:center;flex-direction:column;gap:14px;z-index:60;padding:24px}
   #foto-grande.aberta{display:flex}
@@ -179,7 +187,7 @@
     </nav>
     <div class="rodape-menu">
       <button class="btn" id="btn-atualizar" style="width:100%;margin-bottom:10px">🔄 Atualizar</button>
-      <div id="atualizar-status">Versão 1.0.13<br>
+      <div id="atualizar-status">Versão 1.0.15<br>
       Varredura somente leitura: nada é movido nem apagado sem a sua decisão.</div>
     </div>
   </aside>
@@ -308,7 +316,7 @@
     <!-- BIBLIOTECA -->
     <section class="tela" id="tela-biblioteca">
       <h1>Biblioteca</h1>
-      <p class="sub">Tudo que a varredura achou, por mês. Foto sem data certa entra pelo mês do arquivo, marcada. A setinha de cada mês oculta ou mostra aquele mês.</p>
+      <p class="sub">Tudo que a varredura achou, por mês. Foto sem data certa entra pelo mês do arquivo, marcada. A setinha de cada mês oculta ou mostra aquele mês. Em qualquer foto, <b>📂 Abrir pasta da foto</b> mostra onde ela mora no PC, com ela selecionada.</p>
       <div class="linha" style="margin-bottom:14px">
         <button class="btn sec" data-ocultar-todos="biblioteca-">▸ Ocultar todos os meses</button>
         <button class="btn sec" data-mostrar-todos="biblioteca-">▾ Mostrar todos os meses</button>
@@ -418,7 +426,8 @@
       </div>
       <div class="secao" data-secao="duplicadas-como-funciona" style="margin-top:16px"><button type="button" class="secao-cab" data-ocultar="duplicadas-como-funciona" aria-expanded="true" aria-controls="secao-corpo-duplicadas-como-funciona" title="Ocultar ou mostrar: Como funciona a decisão"><span class="seta" aria-hidden="true">▾</span><span class="secao-titulo">Como funciona a decisão</span><span class="secao-conta"></span><span class="secao-acao">Ocultar</span></button>
       <div class="secao-corpo" id="secao-corpo-duplicadas-como-funciona">
-      <div class="aviso" style="margin:0"><b>Clicou “Ficam as duas”?</b> Decisão guardada: esse grupo não aparece mais nas Duplicadas, nem fechando e abrindo, nem varrendo de novo.
+      <div class="aviso" style="margin:0"><b>Quer ver onde a foto mora?</b> <b>📂 Abrir pasta da foto</b> abre a pasta dela no PC com o arquivo selecionado, e <b>Copiar caminho</b> copia o caminho completo — sem decidir nada.
+        <b>Clicou “Ficam as duas”?</b> Decisão guardada: esse grupo não aparece mais nas Duplicadas, nem fechando e abrindo, nem varrendo de novo.
         <b>Clicou “Fica a A”, e a B?</b> Ela sai da fila e fica marcada como perdedora.
         Ao aplicar as decisões, a B é <b>movida para a sua pasta de duplicadas</b>, guardando o caminho de origem
         para desfazer e devolver ao lugar exato. Nada é apagado no clique: apagar de verdade e liberar o espaço
@@ -468,9 +477,12 @@
   <div class="linha" style="justify-content:center">
     <button class="btn sec" id="foto-grande-rostinho" aria-pressed="true">🎯 Mostrar rostinho: ligado</button>
     <button class="btn sec" id="foto-grande-aproximar">🔍 Aproximar no rosto</button>
+    <button class="btn sec" id="foto-grande-abrir-pasta">📂 Abrir pasta da foto</button>
+    <button class="btn sec" id="foto-grande-copiar-caminho">Copiar caminho</button>
     <button class="btn" id="foto-grande-fechar">Fechar</button>
   </div>
   <div class="legenda" id="foto-grande-legenda"></div>
+  <div class="legenda" id="foto-grande-caminho-status" style="color:var(--verde)"></div>
 </div>
 
 <script>
@@ -495,12 +507,21 @@ const anelHTML = d => !d ? "" :
    o item e abre a foto grande (pedido da Su, 18/12/2026) */
 const fotosPorCaminho = {};
 function registrarFoto(it){ if(it && it.caminho) fotosPorCaminho[it.caminho] = it; return it; }
-const fotoHTML = (it, comAcoes) => { registrarFoto(it); return `<div class="foto${it.rosto ? " com-rosto" : ""}" data-caminho="${esc(it.caminho)}" title="${esc(it.relativo || it.nome)} — dois cliques abre a foto grande">
+/* Botões do caminho da foto, escritos, em toda foto: abre a pasta
+   no Explorer com o arquivo selecionado, ou copia o caminho
+   completo (pergunta da Su, 18/12/2026). */
+const botoesCaminhoHTML = caminho => `
+    <button type="button" data-abrir-pasta="${esc(caminho)}"
+      title="Abre a pasta onde essa foto está, com ela selecionada">📂 Abrir pasta da foto</button>
+    <button type="button" data-copiar-caminho="${esc(caminho)}"
+      title="Copia o caminho completo dessa foto">Copiar caminho</button>`;
+const fotoHTML = (it, comAcoes) => { registrarFoto(it); return `<div class="foto${it.rosto ? " com-rosto" : ""}" data-caminho="${esc(it.caminho)}" title="${esc(it.caminho)} — dois cliques abre a foto grande">
   ${it.tipo==="video" ? `<span style="font-size:26px;left:0;right:0;bottom:38%;text-align:center">🎬</span>` :
     `<img loading="lazy" src="${mini(it)}" alt=""${it.rosto && it.rosto.destaque
       ? ` style="object-position:${it.rosto.destaque.posicao.x}% ${it.rosto.destaque.posicao.y}%"` : ""}>`}
   ${anelHTML(it.rosto && it.rosto.destaque)}
   <span>${it.data_foto ? fmtData(it.data_foto) : "sem data certa"}</span>
+  <div class="foto-caminho-acoes">${botoesCaminhoHTML(it.caminho)}</div>
   ${comAcoes && it.rosto && it.rosto.face_id ? `<div class="foto-acoes">
     <button data-remover="nao_e_ela" data-face="${it.rosto.face_id}" title="Tirar esse rostinho deste grupo">Não é ela</button>
     <button data-remover="nao_e_rosto" data-face="${it.rosto.face_id}" title="Isso nem é um rosto">Não é rosto</button>
@@ -516,6 +537,62 @@ function aplicarMostrarRostinho(){
   if(anel && anel.dataset.tem) anel.style.display = mostrarRostinho ? "" : "none";
 }
 function alternarRostinho(){ mostrarRostinho = !mostrarRostinho; aplicarMostrarRostinho(); }
+/* ---------- caminho da foto: abrir pasta / copiar ---------- */
+async function abrirPastaFoto(caminho, btn){
+  const texto = btn ? btn.textContent : "";
+  if(btn){ btn.disabled = true; btn.textContent = "Abrindo a pasta…"; }
+  try{
+    const r = await fetch("/api/foto/abrir-pasta",{method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({caminho})}).then(r=>r.json());
+    if(r.erro) alert(r.erro);
+    else if(r.mensagem && !r.selecionou) alert(r.mensagem);
+    return r;
+  }catch(e){
+    alert("Não consegui abrir a pasta. Confere se a Fototeca continua aberta.");
+  }finally{
+    if(btn){ btn.disabled = false; btn.textContent = texto; }
+  }
+}
+async function copiarCaminhoFoto(caminho, btn){
+  let copiou = false;
+  try{
+    await navigator.clipboard.writeText(caminho);
+    copiou = true;
+  }catch(e){
+    // reserva: área de transferência antiga, sem permissão nova
+    const campo = document.createElement("textarea");
+    campo.value = caminho;
+    campo.style.position = "fixed"; campo.style.opacity = "0";
+    document.body.appendChild(campo);
+    campo.select();
+    try{ copiou = document.execCommand("copy"); }catch(e2){}
+    campo.remove();
+  }
+  const status = $("#foto-grande-caminho-status");
+  if(copiou){
+    if(status && $("#foto-grande").classList.contains("aberta"))
+      status.textContent = "Caminho copiado ✅";
+    if(btn){
+      const texto = btn.textContent;
+      btn.textContent = "Copiado ✅";
+      setTimeout(()=>{ btn.textContent = texto; }, 1600);
+    }
+  }else{
+    alert("Não consegui copiar. O caminho é:\n" + caminho);
+  }
+  return copiou;
+}
+/* Captura: o clique no botão não pode abrir a foto grande da grade
+   nem decidir nada nas Duplicadas. */
+document.addEventListener("click", e=>{
+  const abrir = e.target.closest("[data-abrir-pasta]");
+  const copiar = e.target.closest("[data-copiar-caminho]");
+  if(!abrir && !copiar) return;
+  e.preventDefault(); e.stopPropagation();
+  if(abrir) abrirPastaFoto(abrir.dataset.abrirPasta, abrir);
+  else copiarCaminhoFoto(copiar.dataset.copiarCaminho, copiar);
+}, true);
 /* ---------- seções com setinha de ocultar/mostrar ----------
    Pedido da Su (17/12/2026): as abas ficam enormes e rolar até
    embaixo é ruim. Cada bloco grande ganha ▸/▾ com nome e contagem
@@ -820,13 +897,21 @@ function abrirFotoGrande(it){
     $("#foto-grande-aproximar").style.display = "none";
   }
   $("#foto-grande-aproximar").textContent = "🔍 Aproximar no rosto";
+  // caminho completo visível na foto grande (não só o relativo)
   $("#foto-grande-legenda").textContent =
-    `${it.data_foto ? fmtData(it.data_foto) : "sem data certa"} · ${it.relativo || it.nome}`;
+    `${it.data_foto ? fmtData(it.data_foto) : "sem data certa"} · ${it.caminho}`;
+  $("#foto-grande-caminho-status").textContent = "";
   aplicarMostrarRostinho();
   $("#foto-grande").classList.add("aberta");
 }
 function fecharFotoGrande(){ $("#foto-grande").classList.remove("aberta"); }
 $("#foto-grande-fechar").onclick = fecharFotoGrande;
+$("#foto-grande-abrir-pasta").onclick = e=>{
+  if(fotoGrandeAtual) abrirPastaFoto(fotoGrandeAtual.caminho, e.currentTarget);
+};
+$("#foto-grande-copiar-caminho").onclick = e=>{
+  if(fotoGrandeAtual) copiarCaminhoFoto(fotoGrandeAtual.caminho, e.currentTarget);
+};
 $("#foto-grande").addEventListener("click", e=>{ if(e.target.id==="foto-grande") fecharFotoGrande(); });
 document.addEventListener("keydown", e=>{ if(e.key==="Escape") fecharFotoGrande(); });
 $("#foto-grande-aproximar").onclick = ()=>{
@@ -1054,7 +1139,9 @@ $("#varrer-btn").onclick = async ()=>{
       body:JSON.stringify({pasta_fotos:pasta})}).catch(()=>{});
     const grupo = g => `<div class="grupo"><div class="cab"><span>${g.tipo==="exata"?"Duplicada exata":"Foto parecida"} · ${g.itens.length} arquivos</span>
       <span class="libera">libera ${fmtMB(g.libera_bytes)}</span></div>
-      <ul>${g.itens.map(i=>`<li>${esc(i.relativo)} — ${fmtMB(i.bytes)}${i.largura?` · ${i.largura}×${i.altura}`:""}${i.data_foto?` · ${fmtData(i.data_foto)}`:""}</li>`).join("")}</ul></div>`;
+      <ul>${g.itens.map(i=>{ registrarFoto(i); return `<li>${esc(i.caminho)} — ${fmtMB(i.bytes)}${i.largura?` · ${i.largura}×${i.altura}`:""}${i.data_foto?` · ${fmtData(i.data_foto)}`:""}
+        <button type="button" class="btn sec" style="padding:2px 10px;font-size:12.5px" data-abrir-pasta="${esc(i.caminho)}">📂 Abrir pasta da foto</button>
+        <button type="button" class="btn sec" style="padding:2px 10px;font-size:12.5px" data-copiar-caminho="${esc(i.caminho)}">Copiar caminho</button></li>`; }).join("")}</ul></div>`;
     saida.innerHTML = `
       <div class="resultado">
         <div class="cartao"><div class="num">${r.total_arquivos.toLocaleString("pt-BR")}</div><div class="rot">arquivos varridos (${fmtMB(r.total_bytes)})</div></div>
@@ -1212,7 +1299,12 @@ function candidata(p, letra, selos){
   return `<div class="candidata"><div class="img" data-caminho="${esc(p.caminho || "")}" title="Dois cliques abre a foto grande (não decide nada)"><img src="${p.img}" alt="">
     <span class="etiqueta">${esc(p.etiqueta)}</span><div class="selos">${(selos || []).map(s =>
       `<span class="${classe(s)}">${s === "sugerida pra ficar" ? "⭐ " : ""}${s}</span>`).join("")}</div><div class="letra">${letra}</div></div>
-    <div class="info"><b>${esc(p.rotulo)}</b><div>${esc(p.meta)}</div></div></div>`;
+    <div class="info"><b>${esc(p.rotulo)}</b><div>${esc(p.meta)}</div>
+    <div class="caminho-completo">${esc(p.caminho || "")}</div>
+    <div class="linha caminho-acoes">
+      <button type="button" class="btn sec" style="padding:8px 14px" data-abrir-pasta="${esc(p.caminho || "")}">📂 Abrir pasta da foto</button>
+      <button type="button" class="btn sec" style="padding:8px 14px" data-copiar-caminho="${esc(p.caminho || "")}">Copiar caminho</button>
+    </div></div></div>`;
 }
 function desenharTinder(){
   const palco = $("#tinder-palco");

@@ -23,7 +23,9 @@ RAIZ = pathlib.Path(__file__).resolve().parent.parent
 # ---- regressão do frontend (o bug do clique) ----
 html = (RAIZ / "static" / "index.html").read_text(encoding="utf-8")
 assert "e2.onclick=el.onclick" not in html, "handler reusado voltou!"
-assert "clicarPessoa(el.dataset.pessoa)" in html
+# clique passa pela espera do clique duplo, que chama clicarPessoa
+assert "clicarPessoaComEspera(el.dataset.pessoa)" in html
+assert "clicarPessoa(id)" in html
 assert "Juntado! Agora é uma pessoa só" in html
 assert "pessoas-todos" in html  # grupinhos atrás do mostrar todos
 

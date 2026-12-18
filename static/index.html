@@ -63,7 +63,7 @@
   .mes{color:var(--muted);font-weight:700;margin:20px 0 10px}
   .grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:8px}
   .foto{aspect-ratio:4/3;border-radius:10px;position:relative;overflow:hidden;background:var(--painel2)}
-  .foto img{width:100%;height:100%;object-fit:cover;display:block}
+  .foto img{width:100%;height:100%;object-fit:contain;display:block}
   .foto span{position:absolute;left:8px;bottom:6px;font-size:11.5px;font-weight:700;color:rgba(255,255,255,.92);text-shadow:0 1px 4px rgba(0,0,0,.6)}
   /* anel sobre o rosto da pessoa (pedido da Su: foto de grupo/print
      não mostrava onde ela está) */
@@ -71,7 +71,8 @@
     transform:translate(-50%,-50%);min-width:30px;min-height:30px;z-index:2;
     box-shadow:0 0 0 2px rgba(0,0,0,.45),0 0 14px rgba(255,92,122,.55)}
   .sem-anel .anel{display:none}
-  .foto.com-rosto{cursor:pointer}
+  .foto{cursor:pointer}
+  .candidata .img{cursor:pointer}
   .foto-acoes{position:absolute;right:6px;bottom:6px;display:flex;gap:4px;z-index:3}
   .foto-acoes button{background:rgba(5,8,14,.78);color:#fff;border:1px solid rgba(255,255,255,.35);
     border-radius:99px;padding:4px 9px;font-size:11.5px;font-weight:700;cursor:pointer}
@@ -105,8 +106,11 @@
   .barra.azul div{background:var(--azul)}
   .dupla{display:grid;grid-template-columns:1fr 1fr;gap:18px}
   .candidata{background:var(--painel);border:1px solid var(--borda);border-radius:var(--raio);overflow:hidden}
-  .candidata .img{height:340px;position:relative;background-size:cover;background-position:center}
-  .candidata .img img{width:100%;height:100%;object-fit:cover;display:block}
+  .candidata .img{height:340px;position:relative;background:var(--painel2)}
+  .candidata .img img{width:100%;height:100%;object-fit:contain;display:block}
+  .selos{position:absolute;top:12px;right:12px;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+  .selo-antiga{background:var(--amarelo);color:#2b1a00;font-size:12.5px;font-weight:800;padding:4px 10px;border-radius:99px}
+  .selo-nova{background:var(--azul);color:#fff;font-size:12.5px;font-weight:800;padding:4px 10px;border-radius:99px}
   .etiqueta{position:absolute;top:12px;left:12px;background:rgba(0,0,0,.6);color:#fff;font-size:12.5px;font-weight:800;
     padding:4px 10px;border-radius:99px}
   .letra{position:absolute;bottom:8px;left:0;right:0;text-align:center;font-size:40px;font-weight:800;color:rgba(255,255,255,.95);
@@ -114,6 +118,8 @@
   .candidata .info{padding:14px 16px}
   .candidata .info b{font-size:16.5px}
   .candidata .info div{color:var(--muted);font-size:13.5px;line-height:1.5;word-break:break-all}
+  .selo-qualidade{background:#7c4dff;color:#fff;font-size:12.5px;font-weight:800;padding:4px 10px;border-radius:99px}
+  .selo-sugerida{background:var(--verde);color:#06280f;font-size:12.5px;font-weight:800;padding:4px 10px;border-radius:99px}
   .acoes{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-top:18px}
   .acoes button{border-radius:14px;padding:16px;font-size:17px;font-weight:800;cursor:pointer;border:1px solid var(--borda)}
   .fica{background:var(--verde);color:#06280f;border-color:var(--verde)}
@@ -173,7 +179,7 @@
     </nav>
     <div class="rodape-menu">
       <button class="btn" id="btn-atualizar" style="width:100%;margin-bottom:10px">🔄 Atualizar</button>
-      <div id="atualizar-status">Versão 1.0.11<br>
+      <div id="atualizar-status">Versão 1.0.12<br>
       Varredura somente leitura: nada é movido nem apagado sem a sua decisão.</div>
     </div>
   </aside>
@@ -274,7 +280,7 @@
       </div>
       <div class="secao" data-secao="pessoa-fotos"><button type="button" class="secao-cab" data-ocultar="pessoa-fotos" aria-expanded="true" aria-controls="secao-corpo-pessoa-fotos" title="Ocultar ou mostrar: Fotos da pessoa"><span class="seta" aria-hidden="true">▾</span><span class="secao-titulo">Fotos da pessoa</span><span class="secao-conta" id="pessoa-fotos-conta"></span><span class="secao-acao">Ocultar</span></button>
       <div class="secao-corpo" id="secao-corpo-pessoa-fotos">
-      <p class="sub" style="margin:0 0 14px">O anel rosa marca onde essa pessoa está em cada foto. Foto misturada no grupo? <b>Não é ela</b> tira o rostinho daqui (vai pra <b>Pra revisar</b> e nunca volta sozinho); <b>Não é rosto</b> some com falso positivo, tipo umbigo. Clica numa foto pra ver grande.</p>
+      <p class="sub" style="margin:0 0 14px">O anel rosa marca onde essa pessoa está em cada foto. Foto misturada no grupo? <b>Não é ela</b> tira o rostinho daqui (vai pra <b>Pra revisar</b> e nunca volta sozinho); <b>Não é rosto</b> some com falso positivo, tipo umbigo. Dois cliques numa foto abre ela grande.</p>
       <div class="grade" id="grade-pessoa"></div></div></div>
     </section>
 
@@ -484,7 +490,11 @@ let mostrarRostinho = true;
 const anelHTML = d => !d ? "" :
   `<div class="anel" style="left:${d.left + d.width/2}%;top:${d.top + d.height/2}%;` +
   `width:${Math.max(d.width, 6)}%;height:${Math.max(d.height, 8)}%"></div>`;
-const fotoHTML = (it, comAcoes) => `<div class="foto${it.rosto ? " com-rosto" : ""}" title="${esc(it.relativo || it.nome)}">
+/* registro caminho -> foto: o clique duplo em qualquer grade acha
+   o item e abre a foto grande (pedido da Su, 18/12/2026) */
+const fotosPorCaminho = {};
+function registrarFoto(it){ if(it && it.caminho) fotosPorCaminho[it.caminho] = it; return it; }
+const fotoHTML = (it, comAcoes) => { registrarFoto(it); return `<div class="foto${it.rosto ? " com-rosto" : ""}" data-caminho="${esc(it.caminho)}" title="${esc(it.relativo || it.nome)} — dois cliques abre a foto grande">
   ${it.tipo==="video" ? `<span style="font-size:26px;left:0;right:0;bottom:38%;text-align:center">🎬</span>` :
     `<img loading="lazy" src="${mini(it)}" alt=""${it.rosto && it.rosto.destaque
       ? ` style="object-position:${it.rosto.destaque.posicao.x}% ${it.rosto.destaque.posicao.y}%"` : ""}>`}
@@ -493,7 +503,7 @@ const fotoHTML = (it, comAcoes) => `<div class="foto${it.rosto ? " com-rosto" : 
   ${comAcoes && it.rosto && it.rosto.face_id ? `<div class="foto-acoes">
     <button data-remover="nao_e_ela" data-face="${it.rosto.face_id}" title="Tirar esse rostinho deste grupo">Não é ela</button>
     <button data-remover="nao_e_rosto" data-face="${it.rosto.face_id}" title="Isso nem é um rosto">Não é rosto</button>
-  </div>` : ""}</div>`;
+  </div>` : ""}</div>`; };
 function aplicarMostrarRostinho(){
   document.querySelectorAll(".grade").forEach(g=>g.classList.toggle("sem-anel", !mostrarRostinho));
   for(const id of ["#mostrar-rostinho", "#foto-grande-rostinho"]){
@@ -588,7 +598,7 @@ $("#busca-topo").addEventListener("keydown", async e=>{
   const r = await fetch("/api/buscar?q="+encodeURIComponent(q)).then(r=>r.json());
   $("#resultados-sub").textContent = `${r.total} resultado(s) para “${q}” (nome, pasta ou pessoa nomeada).`;
   definirContaSecao("busca-resultados-conta", `${r.total} resultado(s)`);
-  $("#grade-resultados").innerHTML = r.itens.map(fotoHTML).join("") ||
+  $("#grade-resultados").innerHTML = r.itens.map(f=>fotoHTML(f)).join("") ||
     `<div class="aviso">Nada encontrado. Já rodou a varredura?</div>`;
   ir("resultados");
 });
@@ -608,7 +618,7 @@ async function carregarInicio(){
     $("#inicio-quarentena").textContent = r.quarentena;
     definirContaSecao("inicio-ultimas-conta",
       r.ultimas.length ? `${r.ultimas.length} foto(s)` : "");
-    $("#grade-inicio").innerHTML = r.ultimas.map(fotoHTML).join("") ||
+    $("#grade-inicio").innerHTML = r.ultimas.map(f=>fotoHTML(f)).join("") ||
       `<div class="aviso">Nenhuma foto no índice ainda — começa pela <b>Varredura</b>.</div>`;
   }catch(e){}
 }
@@ -634,7 +644,7 @@ function desenharPessoas(){
   const visiveis = mostrarTodos ? pessoasCache : principais;
   $("#grade-pessoas").innerHTML = visiveis.map(pessoaHTML).join("");
   document.querySelectorAll("#grade-pessoas [data-pessoa]").forEach(el=>
-    el.onclick=()=>clicarPessoa(el.dataset.pessoa));
+    el.onclick=()=>clicarPessoaComEspera(el.dataset.pessoa));
   const btn=$("#pessoas-todos");
   btn.style.display = grupinhos ? "" : "none";
   btn.textContent = mostrarTodos ? "Esconder grupinhos" : `Mostrar todos (+${fmtN(grupinhos)})`;
@@ -645,7 +655,7 @@ function desenharPessoas(){
   $("#revisao-bloco").style.display = revisaoCache.length ? "" : "none";
   $("#grade-revisao").innerHTML = revisaoCache.map(pessoaHTML).join("");
   document.querySelectorAll("#grade-revisao [data-pessoa]").forEach(el=>
-    el.onclick=()=>clicarPessoa(el.dataset.pessoa));
+    el.onclick=()=>clicarPessoaComEspera(el.dataset.pessoa));
   $("#pessoas-todos-txt").textContent = grupinhos
     ? (mostrarTodos ? "mostrando também os grupinhos de 1-2 fotos"
                     : `${fmtN(grupinhos)} grupinho(s) de 1-2 fotos escondido(s)`) : "";
@@ -674,6 +684,21 @@ async function clicarPessoa(id){
     selecionados=[]; juntando=false; desenharPessoas();
     $("#juntar-status").textContent = "Não consegui juntar (erro de comunicação). Tenta de novo?";
   }
+}
+/* No modo Juntar fases, o clique simples espera um instante: se vier
+   o segundo clique, ele abre a pessoa em vez de selecionar e
+   desselecionar (dois cliques não disparam a ação de um clique 2x). */
+let cliquePessoaTimer = null, cliquePessoaId = null;
+function clicarPessoaComEspera(id){
+  if(!juntando){ clicarPessoa(id); return; }
+  if(cliquePessoaTimer && cliquePessoaId === id){
+    clearTimeout(cliquePessoaTimer); cliquePessoaTimer = null; cliquePessoaId = null;
+    abrirPessoa(id); return;
+  }
+  cliquePessoaId = id;
+  cliquePessoaTimer = setTimeout(()=>{
+    cliquePessoaTimer = null; cliquePessoaId = null; clicarPessoa(id);
+  }, 300);
 }
 async function carregarPessoas(){
   const r = await fetch("/api/pessoas").then(r=>r.json());
@@ -722,7 +747,14 @@ async function abrirPessoa(id){
   ir("pessoa");
 }
 let fotosPessoa = [];
+const removendoRostos = new Set();
 async function removerRosto(faceId, acao){
+  if(removendoRostos.has(faceId)) return;
+  removendoRostos.add(faceId);
+  try{ await removerRostoUmaVez(faceId, acao); }
+  finally{ removendoRostos.delete(faceId); }
+}
+async function removerRostoUmaVez(faceId, acao){
   if(acao==="nao_e_rosto" && !confirm("Marcar como \u201cnão é rosto\u201d? Esse rostinho some de Pessoas e da revisão, e não volta em varredura nova.")) return;
   const r = await fetch("/api/pessoa/remover-rosto",{method:"POST",
     headers:{"Content-Type":"application/json"},
@@ -758,15 +790,18 @@ function abrirFotoGrande(it){
   if(!it || it.tipo==="video") return;
   fotoGrandeAtual = it; fotoGrandeZoom = false;
   const rosto = it.rosto || {};
+  const larguraFoto = rosto.largura || it.largura, alturaFoto = rosto.altura || it.altura;
   const quadro = $("#foto-grande-quadro"), zoom = $("#foto-grande-zoom");
   const img = $("#foto-grande-img"), anel = $("#foto-grande-anel");
   img.src = mini(it) + "&tamanho=1600";
-  if(rosto.largura && rosto.altura){
+  if(larguraFoto && alturaFoto){
     // quadro na proporção exata da foto: anel em % cai no rosto
-    quadro.style.aspectRatio = rosto.largura + " / " + rosto.altura;
-    quadro.style.width = `min(1100px, 94vw, calc(76vh * ${rosto.largura / rosto.altura}))`;
+    quadro.style.aspectRatio = larguraFoto + " / " + alturaFoto;
+    quadro.style.width = `min(1100px, 94vw, calc(76vh * ${larguraFoto / alturaFoto}))`;
+    img.style.objectFit = "cover";
   }else{
     quadro.style.aspectRatio = "4 / 3"; quadro.style.width = "min(900px,94vw)";
+    img.style.objectFit = "contain";
   }
   zoom.style.transform = "";
   if(rosto.caixa && rosto.largura && rosto.altura){
@@ -810,6 +845,21 @@ $("#foto-grande-aproximar").onclick = ()=>{
   $("#foto-grande-aproximar").textContent =
     fotoGrandeZoom ? "🖼️ Ver foto inteira" : "🔍 Aproximar no rosto";
 };
+/* Dois cliques abre a foto grande em todas as grades (Início, busca,
+   Biblioteca, Linha do tempo, idade, Achar por foto, pessoa) e nas
+   candidatas das Duplicadas — sem decidir nada. Botão dentro da foto
+   (Não é ela/Não é rosto) e setinha de seção ficam de fora. */
+document.addEventListener("dblclick", e=>{
+  if(e.target.closest("button, input, select, a, .secao-cab")) return;
+  const elFoto = e.target.closest(".foto[data-caminho], .candidata .img[data-caminho]");
+  if(elFoto){
+    const it = fotosPorCaminho[elFoto.dataset.caminho];
+    if(it) abrirFotoGrande(it);
+    return;
+  }
+  const elPessoa = e.target.closest("[data-pessoa]");
+  if(elPessoa && !juntando) abrirPessoa(elPessoa.dataset.pessoa);
+});
 $("#pessoa-voltar").onclick=()=>ir(pessoaAtual && pessoaAtual.tipo==="pet" ? "pets" : "pessoas");
 $("#pessoa-salvar").onclick=async()=>{
   const r = await fetch("/api/pessoa/nomear",{method:"POST",headers:{"Content-Type":"application/json"},
@@ -858,7 +908,7 @@ async function desenharLinha(){
     secaoHTML("linha-" + ano.replace(/[^0-9a-z]/gi, "-"),
       ano === "sem data certa" ? "Sem data certa" : "Ano " + ano,
       `${anos[ano].length} foto(s)`,
-      `<div class="grade">${anos[ano].map(fotoHTML).join("")}</div>`)).join("");
+      `<div class="grade">${anos[ano].map(f=>fotoHTML(f)).join("")}</div>`)).join("");
   aplicarSecoes($("#linha-conteudo"));
 }
 $("#linha-pessoa").onchange = desenharLinha;
@@ -869,7 +919,7 @@ async function carregarBiblioteca(){
   $("#grade-biblioteca").innerHTML = r.meses.map(m=>
     secaoHTML("biblioteca-" + m.mes, nomeMes(m.mes),
       `${fmtN(m.total)} arquivo(s)`,
-      `<div class="grade">${m.itens.map(fotoHTML).join("")}</div>`)).join("") ||
+      `<div class="grade">${m.itens.map(f=>fotoHTML(f)).join("")}</div>`)).join("") ||
     `<div class="aviso">Índice vazio — roda a <b>Varredura</b> primeiro.</div>`;
   aplicarSecoes($("#grade-biblioteca"));
 }
@@ -898,14 +948,31 @@ async function buscarIdade(){
     Encontrei <b>${r.fotos.length}</b> foto(s) dessa idade` +
     (r.sem_data_certa.length ? ` e <b>${r.sem_data_certa.length}</b> sem data certa, separadas aqui embaixo.` : ".");
   definirContaSecao("idade-conta", `${r.fotos.length} foto(s)`);
-  $("#idade-grade").innerHTML = r.fotos.map(fotoHTML).join("");
+  $("#idade-grade").innerHTML = r.fotos.map(f=>fotoHTML(f)).join("");
   $("#idade-semdata-bloco").style.display = r.sem_data_certa.length ? "" : "none";
   definirContaSecao("idade-semdata-conta", `${r.sem_data_certa.length} foto(s)`);
-  $("#idade-semdata").innerHTML = r.sem_data_certa.map(fotoHTML).join("");
+  $("#idade-semdata").innerHTML = r.sem_data_certa.map(f=>fotoHTML(f)).join("");
 }
 $("#idade-buscar").onclick = buscarIdade;
 
 /* ---------- achar por foto ---------- */
+/* Cabeçalho do resultado: nome repetido uma vez só, com contagem.
+   Antes repetia "sem nome ainda, sem nome ainda..." dezenas de vezes
+   (print da Su, 18/12/2026). No máximo 3 nomes escritos. */
+function resumoGruposPorFoto(grupos){
+  const nomes = [], vistos = new Set();
+  let semNome = 0;
+  for(const g of grupos || []){
+    const nome = (g.nome || "").trim();
+    if(!nome){ semNome++; continue; }
+    const chave = nome.toLowerCase();
+    if(!vistos.has(chave)){ vistos.add(chave); nomes.push(nome); }
+  }
+  const partes = nomes.slice(0, 3).map(n=>`<b>${esc(n)}</b>`);
+  if(nomes.length > 3) partes.push(`<b>e mais ${nomes.length - 3} nome(s)</b>`);
+  if(semNome) partes.push(`<b>${semNome} grupo(s) sem nome ainda</b>`);
+  return partes.join(" e ");
+}
 $("#porfoto-arquivo").onchange = async e=>{
   const arq = e.target.files[0]; if(!arq) return;
   $("#porfoto-preview").innerHTML = `<img src="${URL.createObjectURL(arq)}" alt="">`;
@@ -914,10 +981,10 @@ $("#porfoto-arquivo").onchange = async e=>{
   if(r.erro){ $("#porfoto-titulo").textContent="Ops"; $("#porfoto-aviso").innerHTML = `<b>${esc(r.erro)}</b>`; return; }
   $("#porfoto-titulo").textContent = `${r.fotos.length} foto(s) encontradas`;
   $("#porfoto-aviso").innerHTML = r.grupos.length
-    ? `Parece ser: ${r.grupos.map(g=>`<b>${esc(g.nome||"sem nome ainda")}</b>`).join(", ")}. Fotos da mais parecida para a menos.`
+    ? `Parece ser: ${resumoGruposPorFoto(r.grupos)}. Fotos da mais parecida para a menos. Dois cliques numa foto abre ela grande.`
     : "Não bateu com nenhum grupo nomeado, mas estas fotos têm o mesmo rostinho:";
   definirContaSecao("porfoto-conta", `${r.fotos.length} foto(s)`);
-  $("#porfoto-grade").innerHTML = r.fotos.map(fotoHTML).join("") ||
+  $("#porfoto-grade").innerHTML = r.fotos.map(f=>fotoHTML(f)).join("") ||
     `<div class="aviso">Nenhuma foto dessa pessoa no índice. Já procurou os rostinhos na varredura?</div>`;
 };
 
@@ -1032,6 +1099,9 @@ function montarFila(){
     titulo: g.itens.length>2 ? `Grupo com ${g.itens.length} parecidas` : "Fotos parecidas",
     libera: g.libera_bytes, real:true,
     a: itemReal(g.itens[0]), b: itemReal(g.itens[1]),
+    comparacao: compararInstantes(g.itens[0], g.itens[1]),
+    itensBrutos: [g.itens[0], g.itens[1]],
+    qualidade: compararQualidade(g.itens[0], g.itens[1]),
     caminhos: g.itens.map(i=>i.caminho)
   }));
 }
@@ -1041,18 +1111,85 @@ function mandarProTinder(){
   $("#tinder-sub").textContent = "Grupos reais da sua varredura. Nada é apagado no clique.";
 }
 function itemReal(i){
-  return { rotulo:i.nome, etiqueta:i.data_foto?fmtData(i.data_foto):"sem data certa",
-    meta:`${i.largura?i.largura+" × "+i.altura+" · ":""}${fmtMB(i.bytes)} · ${i.relativo}`,
+  registrarFoto(i);
+  return { rotulo:i.nome,
+    etiqueta:fmtDataHora(i.data_hora_foto),
+    meta:`${i.fonte_data_hora ? "hora do " + i.fonte_data_hora + " · " : ""}${i.largura?i.largura+" × "+i.altura+" · ":""}${fmtMB(i.bytes)} · ${i.relativo}`,
     img:mini(i), caminho:i.caminho };
 }
 
 /* ---------- duplicadas ---------- */
+/* Data e hora completas (pergunta da Su: "como saber a mais
+   antiga??" — as duas no mesmo dia, separadas por menos de 1s).
+   A fonte da hora vai rotulada: EXIF, nome do arquivo ou arquivo. */
+function fmtDataHora(iso){
+  if(!iso) return "sem data certa";
+  const [data, hora] = iso.split("T");
+  if(!hora) return fmtData(data);
+  const [h, m, seg] = hora.split(":");
+  const [s, mili] = (seg || "00").split(".");
+  return `${fmtData(data)} às ${h}:${m}:${s}` +
+    (mili && mili !== "000" ? `,${mili}` : "");
+}
+function diferencaTexto(ms){
+  const abs = Math.abs(ms);
+  if(abs < 1000) return `${Math.round(abs)} milissegundo(s) depois (menos de 1 segundo)`;
+  const seg = abs / 1000;
+  if(seg < 60) return `${seg.toFixed(seg < 10 ? 1 : 0).replace(".", ",")} segundo(s) depois`;
+  const min = seg / 60;
+  if(min < 60) return `${Math.round(min)} minuto(s) depois`;
+  const horas = min / 60;
+  if(horas < 24) return `${horas.toFixed(1).replace(".", ",")} hora(s) depois`;
+  return `${Math.round(horas / 24)} dia(s) depois`;
+}
+function compararInstantes(a, b){
+  const ta = a && a.data_hora_foto ? Date.parse(a.data_hora_foto) : NaN;
+  const tb = b && b.data_hora_foto ? Date.parse(b.data_hora_foto) : NaN;
+  if(isNaN(ta) || isNaN(tb) || ta === tb) return null;
+  const antiga = ta < tb ? "A" : "B", nova = antiga === "A" ? "B" : "A";
+  return {antiga, nova,
+    texto: `${antiga} é a mais antiga — ${nova} foi tirada ${diferencaTexto(tb - ta)}.`};
+}
+/* Qualidade do par: resolução, peso do arquivo e nitidez medida.
+   Quem ganha na maioria dos critérios ganha "melhor qualidade" e,
+   ganhando de verdade, "sugerida pra ficar" com o motivo escrito.
+   Sugestão só — a decisão continua dela, nada automático. */
+function compararQualidade(a, b){
+  const criterios = [
+    {rotulo: "maior resolução",
+     va: (a.largura || 0) * (a.altura || 0),
+     vb: (b.largura || 0) * (b.altura || 0)},
+    {rotulo: "arquivo mais pesado", va: a.bytes || 0, vb: b.bytes || 0},
+    {rotulo: "mais nítida", va: a.nitidez, vb: b.nitidez},
+  ].filter(c => c.va != null && c.vb != null && c.va > 0 && c.vb > 0);
+  const vitorias = {A: [], B: []};
+  for(const c of criterios){
+    if(c.va === c.vb) continue;
+    // diferença menor que 2% é empate prático, não critério
+    if(Math.abs(c.va - c.vb) / Math.max(c.va, c.vb) < 0.02) continue;
+    vitorias[c.va > c.vb ? "A" : "B"].push(c.rotulo);
+  }
+  const [ganhadora, perdedora] =
+    vitorias.A.length > vitorias.B.length ? ["A", "B"] :
+    vitorias.B.length > vitorias.A.length ? ["B", "A"] : [null, null];
+  if(!ganhadora) return null;
+  const motivos = vitorias[ganhadora];
+  const motivo = motivos.length > 1
+    ? motivos.slice(0, -1).join(", ") + " e " + motivos[motivos.length - 1]
+    : motivos[0];
+  return {melhor: ganhadora, sugerida: ganhadora,
+    texto: `${ganhadora} tem a melhor qualidade (${motivo}) — sugerida pra ficar. A decisão é sua.`};
+}
 let fila = [], pos = 0, liberado = 0, duas = 0, historico = [], decisoes = 0, perdedoras = [];
 function reiniciarTinder(){ pos=0; liberado=0; duas=0; historico=[]; decisoes=0; perdedoras=[]; aplicarSecoes();
 desenharTinder(); }
-function candidata(p, letra){
-  return `<div class="candidata"><div class="img"><img src="${p.img}" alt="">
-    <span class="etiqueta">${esc(p.etiqueta)}</span><div class="letra">${letra}</div></div>
+function candidata(p, letra, selos){
+  const classe = s => s === "mais antiga" ? "selo-antiga" :
+    s === "mais nova" ? "selo-nova" :
+    s === "melhor qualidade" ? "selo-qualidade" : "selo-sugerida";
+  return `<div class="candidata"><div class="img" data-caminho="${esc(p.caminho || "")}" title="Dois cliques abre a foto grande (não decide nada)"><img src="${p.img}" alt="">
+    <span class="etiqueta">${esc(p.etiqueta)}</span><div class="selos">${(selos || []).map(s =>
+      `<span class="${classe(s)}">${s === "sugerida pra ficar" ? "⭐ " : ""}${s}</span>`).join("")}</div><div class="letra">${letra}</div></div>
     <div class="info"><b>${esc(p.rotulo)}</b><div>${esc(p.meta)}</div></div></div>`;
 }
 function desenharTinder(){
@@ -1083,12 +1220,42 @@ function desenharTinder(){
     return;
   }
   const g = fila[pos];
-  palco.innerHTML = `<h2>${esc(g.titulo)}</h2><div class="dupla">${candidata(g.a,"A")}${candidata(g.b,"B")}</div>
+  const selosDe = letra => {
+    const selos = [];
+    if(g.comparacao) selos.push(g.comparacao.antiga === letra ? "mais antiga" : "mais nova");
+    if(g.qualidade && g.qualidade.melhor === letra) selos.push("melhor qualidade");
+    if(g.qualidade && g.qualidade.sugerida === letra) selos.push("sugerida pra ficar");
+    return selos;
+  };
+  palco.innerHTML = `<h2>${esc(g.titulo)}</h2>
+    ${g.comparacao ? `<p class="sub" style="margin:0 0 6px">🕐 ${esc(g.comparacao.texto)}</p>` : ""}
+    ${g.qualidade ? `<p class="sub" style="margin:0 0 12px">⭐ ${esc(g.qualidade.texto)}</p>` : ""}
+    <div class="dupla">${candidata(g.a,"A",selosDe("A"))}${candidata(g.b,"B",selosDe("B"))}</div>
     <div class="acoes">
       <button class="fica" onclick="decidir('a')">← Fica a A</button>
       <button class="duas" onclick="decidir('duas')">Ficam as duas</button>
       <button class="fica" onclick="decidir('b')">Fica a B →</button>
     </div>`;
+  buscarNitidezDoPar(g);
+}
+async function buscarNitidezDoPar(g){
+  if(!g.itensBrutos || g.nitidezBuscada) return;
+  g.nitidezBuscada = true;
+  try{
+    const respostas = await Promise.all(g.itensBrutos.map(it =>
+      fetch("/api/qualidade?caminho=" + encodeURIComponent(it.caminho))
+        .then(r => r.json()).catch(() => ({}))));
+    let mudou = false;
+    respostas.forEach((r, i) => {
+      if(r && r.nitidez != null && g.itensBrutos[i].nitidez !== r.nitidez){
+        g.itensBrutos[i].nitidez = r.nitidez; mudou = true;
+      }
+    });
+    if(mudou && fila[pos] === g){
+      g.qualidade = compararQualidade(g.itensBrutos[0], g.itensBrutos[1]);
+      desenharTinder();
+    }
+  }catch(e){}
 }
 async function decidir(escolha){
   const g = fila[pos]; if(!g) return;

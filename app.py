@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Fototeca — v1.0.11
+Fototeca — v1.0.12
 
 Programa de PC (Windows) que organiza a fototeca da família sem mandar
 nenhuma foto para a internet: roda só em 127.0.0.1, no PC de quem usa.
@@ -14,6 +14,7 @@ import io
 import json
 import mimetypes
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,7 +32,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 # pasta do usuário (%LOCALAPPDATA%\Fototeca no Windows), para o programa
 # funcionar em qualquer PC só instalando, sem Python nem Docker.
 EMPACOTADO = getattr(sys, "frozen", False) or os.environ.get("FOTOTECA_INSTALADO") == "1"
-VERSAO = "1.0.11"
+VERSAO = "1.0.12"
 # Fonte do botão Atualizar: GitHub Releases do repositório da Fototeca.
 # Se o repositório for privado, a API sem login não enxerga as releases e
 # o botão avisa com honestidade (ver RELATORIO). Dá para trocar pela
@@ -52,7 +53,7 @@ EXT_VIDEO = {".mp4", ".mov", ".mkv", ".avi", ".wmv", ".3gp", ".m4v"}
 PASTAS_FORA = {"ominira", "' ominira", "duplicados", "fototeca - duplicadas", "$recycle.bin", "system volume information"}
 
 try:
-    from PIL import Image, ExifTags, ImageOps
+    from PIL import Image, ExifTags, ImageFilter, ImageOps, ImageStat
     TEM_PIL = True
 except Exception:
     TEM_PIL = False
@@ -191,10 +192,71 @@ def agrupar_parecidas(hashes: dict, hashes_exatos: dict = None,
     return [m for m in grupos.values() if len(m) >= 2]
 
 
+_RE_DATA_NOME = re.compile(
+    r"(19\d{2}|20\d{2})(\d{2})(\d{2})[_\- ]?(\d{2})(\d{2})(\d{2})(\d{1,3})?")
+
+
+def data_hora_do_nome(nome: str):
+    """Data e hora embutidas no nome (IMG_20191229_175620626).
+
+    Câmera de celular grava o instante no nome, com milissegundos —
+    é o que separa duas fotos do mesmo segundo nas Duplicadas
+    (pergunta da Su, 18/12/2026: "como saber a mais antiga??").
+    """
+    m = _RE_DATA_NOME.search(nome or "")
+    if not m:
+        return None
+    ano, mes, dia, hora, minuto, segundo, mili = m.groups()
+    try:
+        instante = datetime(int(ano), int(mes), int(dia), int(hora),
+                            int(minuto), int(segundo),
+                            int((mili or "0").ljust(3, "0")) * 1000)
+    except ValueError:
+        return None
+    return instante.isoformat(timespec="milliseconds")
+
+
+def completar_data_hora(dados: dict) -> dict:
+    """Garante data_hora_foto + fonte rotulada, sem reler a foto.
+
+    Ordem: EXIF (já em dados) -> nome do arquivo -> data do arquivo.
+    A fonte vai junto pra tela nunca fingir precisão que não tem.
+    """
+    if dados.get("data_hora_foto"):
+        dados.setdefault("fonte_data_hora", "EXIF")
+        return dados
+    do_nome = data_hora_do_nome(dados.get("nome", ""))
+    if do_nome:
+        dados["data_hora_foto"] = do_nome
+        dados["fonte_data_hora"] = "nome do arquivo"
+        if not dados.get("data_foto"):
+            dados["data_foto"] = do_nome[:10]
+        return dados
+    if dados.get("data_hora_arquivo"):
+        dados["data_hora_foto"] = dados["data_hora_arquivo"]
+        dados["fonte_data_hora"] = "arquivo"
+        return dados
+    caminho = dados.get("caminho")
+    if caminho:
+        try:
+            mtime = Path(caminho).stat().st_mtime
+            dados["data_hora_foto"] = datetime.fromtimestamp(
+                mtime).isoformat(timespec="milliseconds")
+            dados["fonte_data_hora"] = "arquivo"
+            return dados
+        except OSError:
+            pass
+    if dados.get("data_foto"):
+        dados["data_hora_foto"] = dados["data_foto"]
+        dados["fonte_data_hora"] = "só o dia"
+    return dados
+
+
 def info_imagem(caminho: Path) -> dict:
     """Dimensões, data EXIF e hash perceptual numa abertura só do arquivo
     (antes eram duas aberturas por foto — pesava em dezenas de milhares)."""
-    info = {"largura": None, "altura": None, "data_foto": None, "_ahash": None}
+    info = {"largura": None, "altura": None, "data_foto": None,
+            "data_hora_foto": None, "fonte_data_hora": None, "_ahash": None}
     if not TEM_PIL:
         return info
     try:
@@ -208,15 +270,31 @@ def info_imagem(caminho: Path) -> dict:
             except Exception:
                 pass
             exif = im.getexif()
+            tags = {}
             if exif:
-                for tag_id, valor in exif.items():
-                    nome = ExifTags.TAGS.get(tag_id, "")
-                    if nome in ("DateTimeOriginal", "DateTime"):
-                        # "2021:03:14 10:22:31" -> "2021-03-14"
-                        txt = str(valor).strip()
-                        if len(txt) >= 10:
-                            info["data_foto"] = txt[:10].replace(":", "-")
-                        break
+                tags.update({ExifTags.TAGS.get(t, ""): v
+                             for t, v in exif.items()})
+                try:  # DateTimeOriginal/SubSec moram no IFD Exif
+                    ifd = exif.get_ifd(0x8769)
+                    tags.update({ExifTags.TAGS.get(t, ""): v
+                                 for t, v in ifd.items()})
+                except Exception:
+                    pass
+            bruto = tags.get("DateTimeOriginal") or tags.get("DateTime")
+            if bruto:
+                # "2021:03:14 10:22:31" (+ SubSec "626") -> ISO com ms
+                txt = str(bruto).strip()
+                if len(txt) >= 10:
+                    info["data_foto"] = txt[:10].replace(":", "-")
+                if len(txt) >= 19:
+                    sub = str(tags.get("SubsecTimeOriginal") or tags.get("SubSecTimeOriginal")
+                              or tags.get("SubsecTime") or tags.get("SubSecTime") or "").strip()
+                    mili = (sub[:3].ljust(3, "0") if sub.isdigit()
+                            else "000")
+                    info["data_hora_foto"] = (
+                        txt[:10].replace(":", "-") + "T" + txt[11:19]
+                        + "." + mili)
+                    info["fonte_data_hora"] = "EXIF"
             try:
                 im.draft("L", (64, 64))  # JPEG: decodifica reduzido, bem mais rápido
             except Exception:
@@ -242,13 +320,16 @@ def item(caminho: Path, raiz: Path) -> dict:
         "pasta": str(caminho.parent),
         "bytes": st.st_size,
         "modificado": date.fromtimestamp(st.st_mtime).isoformat(),
+        "data_hora_arquivo": datetime.fromtimestamp(
+            st.st_mtime).isoformat(timespec="milliseconds"),
         "tipo": "video" if caminho.suffix.lower() in EXT_VIDEO else "foto",
     }
     if dados["tipo"] == "foto":
         dados.update(info_imagem(caminho))
     else:
-        dados.update({"largura": None, "altura": None, "data_foto": None})
-    return dados
+        dados.update({"largura": None, "altura": None, "data_foto": None,
+                      "data_hora_foto": None, "fonte_data_hora": None})
+    return completar_data_hora(dados)
 
 
 def _carregar_cache_varredura() -> dict:
@@ -321,11 +402,15 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
                 "largura": guardado.get("largura"),
                 "altura": guardado.get("altura"),
                 "data_foto": guardado.get("data_foto"),
+                "data_hora_foto": guardado.get("data_hora_foto"),
+                "fonte_data_hora": guardado.get("fonte_data_hora"),
+                "data_hora_arquivo": datetime.fromtimestamp(
+                    st.st_mtime).isoformat(timespec="milliseconds"),
                 "_ahash": guardado.get("ahash"),
                 "_sha256": guardado.get("sha256"),
                 "_mtime": st.st_mtime,
             }
-            return dados
+            return completar_data_hora(dados)
         dados = item(p, raiz)
         dados["_mtime"] = st.st_mtime
         dados["_sha256"] = None
@@ -350,7 +435,10 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
             cache_novo[str(p)] = {
                 "bytes": dados["bytes"], "mtime": dados.pop("_mtime", None),
                 "largura": dados.get("largura"), "altura": dados.get("altura"),
-                "data_foto": dados.get("data_foto"), "ahash": h,
+                "data_foto": dados.get("data_foto"),
+                "data_hora_foto": dados.get("data_hora_foto"),
+                "fonte_data_hora": dados.get("fonte_data_hora"),
+                "ahash": h,
                 "sha256": dados.pop("_sha256", None),
             }
             itens[str(p)] = dados
@@ -482,6 +570,11 @@ def carregar_resultado_varredura():
         return None
     if not isinstance(resultado, dict) or "parecidas" not in resultado:
         return None
+    # Varredura antiga guardou só o dia: completa a hora pelo nome do
+    # arquivo/arquivo, sem varrer de novo (Duplicadas mostra a hora).
+    for grupo in resultado.get("parecidas", []) + resultado.get("exatas", []):
+        for it in grupo.get("itens", []):
+            completar_data_hora(it)
     return resultado
 
 
@@ -529,6 +622,45 @@ def status_varredura() -> dict:
             "pronto": VARREDURA["resultado"] is not None,
             "segundos": round(time.time() - VARREDURA["inicio"])
             if VARREDURA["inicio"] else 0}
+
+
+# ---------- qualidade da foto (selo nas Duplicadas) ----------
+# Pedido da Su (18/12/2026): indicar a mais antiga e/ou a de melhor
+# qualidade — a mais nova pode ter qualidade melhor. Nitidez medida
+# na hora, só do par que está na tela (não varre a fototeca inteira).
+_nitidez_cache = {}
+
+
+def medir_nitidez(caminho: str):
+    """Variância do laplaciano em cinza reduzido: foto nítida tem
+    bordas fortes e variância alta; foto borrada/comprimida, baixa.
+    Só compara dentro do par — não é nota absoluta de qualidade."""
+    if caminho in _nitidez_cache:
+        return _nitidez_cache[caminho]
+    valor = None
+    if TEM_PIL:
+        try:
+            with Image.open(caminho) as im:
+                cinza = ImageOps.exif_transpose(im).convert("L")
+                cinza.thumbnail((512, 512))
+                bordas = cinza.filter(ImageFilter.Kernel(
+                    (3, 3), [0, 1, 0, 1, -4, 1, 0, 1, 0], scale=1))
+                valor = round(ImageStat.Stat(bordas).var[0], 2)
+        except Exception:
+            valor = None
+    _nitidez_cache[caminho] = valor
+    return valor
+
+
+def qualidade_foto(caminho: str) -> dict:
+    """Nitidez do par das Duplicadas; só arquivo do índice/varredura."""
+    conhecidos = {it["caminho"] for it in itens_do_indice()}
+    resultado = carregar_resultado_varredura() or {}
+    for grupo in resultado.get("parecidas", []) + resultado.get("exatas", []):
+        conhecidos.update(it["caminho"] for it in grupo.get("itens", []))
+    if caminho not in conhecidos:
+        return {"erro": "foto fora do índice"}
+    return {"caminho": caminho, "nitidez": medir_nitidez(caminho)}
 
 
 # ---------------- quarentena (FOTOTECA - DUPLICADAS) ----------------
@@ -712,10 +844,10 @@ def biblioteca(limite=600) -> dict:
 # Pedido da Su (17/12/2026): na página da pessoa, foto de grupo/print
 # não mostrava onde a pessoa está. Cada foto ganha um anel sobre o
 # rosto dela. A caixa do índice vive na foto já girada pela orientação
-# EXIF (mesmo espaço da miniatura); a grade recorta em 4/3 com
-# object-fit:cover, então a posição do anel precisa compensar o
-# recorte — é a conta de caixa_no_recorte, testada com foto fora do
-# centro e foto girada.
+# EXIF (mesmo espaço da miniatura); a grade mostra a foto inteira em
+# 4/3 com object-fit:contain (retrato não corta), então a posição do
+# anel compensa a faixa vazia — é a conta de caixa_no_recorte,
+# testada com retrato, paisagem, foto fora do centro e foto girada.
 
 _dimensoes_cache = {}
 
@@ -746,42 +878,29 @@ def dimensoes_exibidas(caminho: str):
 
 
 def caixa_no_recorte(caixa, largura, altura, aspecto=4 / 3):
-    """Posição do anel (%) dentro da miniatura recortada (cover).
+    """Posição do anel (%) dentro da miniatura sem corte (contain).
 
-    A foto é ampliada até cobrir o quadro 4/3 e o excesso é cortado.
-    O recorte acompanha o rosto (object-position calculado aqui): em
-    print de tela alto, o rostinho fica perto do topo e o recorte
-    central cortaria justamente ele — anel fora da miniatura não
-    ajuda ninguém. Devolve left/top/width/height do anel e posicao
-    (object-position da foto), tudo em % do quadro.
+    Pedido da Su (18/12/2026): foto em modo retrato aparecia cortada
+    no card paisagem. A grade agora mostra a foto INTEIRA
+    (object-fit:contain, fundo combinando nas sobras) e o anel
+    compensa a faixa vazia (letterbox) dos lados ou de cima/baixo.
+    Devolve left/top/width/height do anel e posicao, em % do quadro.
     """
     x, y, w, h = caixa
     if not largura or not altura:
         return None
-
-    def janela(centro, visivel):
-        """Início da parte visível centrando o rosto, sem sair da foto."""
-        return min(max(centro - visivel / 2, 0.0), 1 - visivel)
-
     aspecto_foto = largura / altura
-    if aspecto_foto > aspecto:      # sobra largura: corta dos lados
-        visivel = aspecto / aspecto_foto          # fração da largura vista
-        inicio = janela((x + w / 2) / largura, visivel)
-        return {"left": round((x / largura - inicio) / visivel * 100, 2),
-                "top": round(y / altura * 100, 2),
-                "width": round(w / largura / visivel * 100, 2),
-                "height": round(h / altura * 100, 2),
-                "posicao": {"x": round(inicio / (1 - visivel) * 100, 2) if visivel < 1 else 50,
-                            "y": 50}}
-    visivel = aspecto_foto / aspecto              # sobra altura: corta cima/baixo
-    inicio = janela((y + h / 2) / altura, visivel)
-    return {"left": round(x / largura * 100, 2),
-            "top": round((y / altura - inicio) / visivel * 100, 2),
-            "width": round(w / largura * 100, 2),
-            "height": round(h / altura / visivel * 100, 2),
-            "posicao": {"x": 50,
-                        "y": round(inicio / (1 - visivel) * 100, 2) if visivel < 1 else 50}}
-
+    if aspecto_foto > aspecto:      # paisagem: sobra cima/baixo
+        largura_vista, altura_vista = 1.0, aspecto / aspecto_foto
+    else:                           # retrato: sobra dos lados
+        largura_vista, altura_vista = aspecto_foto / aspecto, 1.0
+    inicio_x = (1 - largura_vista) / 2
+    inicio_y = (1 - altura_vista) / 2
+    return {"left": round((inicio_x + x / largura * largura_vista) * 100, 2),
+            "top": round((inicio_y + y / altura * altura_vista) * 100, 2),
+            "width": round(w / largura * largura_vista * 100, 2),
+            "height": round(h / altura * altura_vista * 100, 2),
+            "posicao": {"x": 50, "y": 50}}
 
 def fotos_da_pessoa_detalhadas(pessoa_id: str) -> list:
     """Fotos da pessoa com o rosto dela marcado, maior/nítido primeiro.
@@ -1142,6 +1261,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(intervalo_idade(qs["nascimento"][0], int(qs["meses"][0])))
             except Exception as e:
                 self._json({"erro": str(e)}, 400)
+        elif url.path == "/api/qualidade":
+            self._json(qualidade_foto(unquote(qs.get("caminho", [""])[0])))
         elif url.path == "/api/miniatura":
             try:
                 tamanho = min(2000, max(160, int(qs.get("tamanho", ["640"])[0])))

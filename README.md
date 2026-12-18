@@ -1,4 +1,4 @@
-# Fototeca — v1.0.11
+# Fototeca — v1.0.12
 
 Programa de PC (Windows) que organiza a fototeca da família **sem mandar
 nenhuma foto para a internet**: tudo roda local, em `127.0.0.1`, no PC de
@@ -28,7 +28,14 @@ reversível).
   data certa separada); **Achar por foto** a partir de uma foto de
   referência; busca no topo por nome, pasta ou pessoa nomeada.
 - **Duplicadas**: parecidas lado a lado (Fica a A / Ficam as duas /
-  Fica a B, desfazer, setas do teclado); exatas em lote. Perdedora vai
+  Fica a B, desfazer, setas do teclado); exatas em lote. Cada foto
+  mostra data e hora completas com a fonte rotulada (EXIF, nome do
+  arquivo ou arquivo), selos **mais antiga/mais nova** com a diferença
+  escrita e **melhor qualidade / sugerida pra ficar** (resolução, peso
+  do arquivo e nitidez medida) com o motivo — sugestão só, a decisão
+  é da pessoa. Foto em modo retrato aparece inteira, sem corte, nas
+  Duplicadas e nas grades. **Dois cliques** numa foto abre ela grande
+  em qualquer grade, sem decidir nada nas Duplicadas. Perdedora vai
   para a **quarentena** na pasta que a pessoa escolheu
   (ex.: `G:\FOTOTECA - DUPLICADAS` ou `C:\Users\...\Pictures\FOTOTECA - DUPLICADAS`),
   com manifesto de origem/destino, **Restaurar tudo** e
@@ -50,7 +57,7 @@ quadro do meio; miniatura de vídeo é um ícone 🎬.
 
 ## Como rodar
 
-- **Usuária final:** instalador `Fototeca-Instalador-1.0.11.exe`
+- **Usuária final:** instalador `Fototeca-Instalador-1.0.12.exe`
   (próximo, próximo, concluir) — sem Python, sem conta. Primeira abertura
   pergunta a pasta das fotos e a das duplicadas e já começa a varredura.
   Dados de cada pessoa em `%LOCALAPPDATA%\Fototeca`.

@@ -6,6 +6,9 @@ que cair no lugar certo mesmo com o recorte 4/3 da grade e com foto
 girada pela orientação EXIF. A prova aqui é desenhada: recorta a foto
 como a grade recorta (object-fit:cover), desenha o anel na posição
 que o servidor mandou e confere que o marcador do rosto ficou dentro.
+18/12/2026: a grade passou a mostrar a foto INTEIRA (contain) —
+retrato não corta mais no card paisagem — e o anel compensa a faixa
+vazia dos lados/cima-baixo.
 """
 import http.client
 import json
@@ -24,21 +27,14 @@ RAIZ = Path(__file__).resolve().parent.parent
 
 
 def miniatura_da_grade(img, destaque=None):
-    """Simula .foto{aspect-ratio:4/3} + img{object-fit:cover} com o
-    object-position que o servidor mandou (recorte acompanha o rosto)."""
-    largura, altura = img.size
-    alvo = 4 / 3
-    pos = (destaque or {}).get("posicao", {"x": 50, "y": 50})
-    if largura / altura > alvo:
-        nova_largura = int(altura * alvo)
-        x = int((largura - nova_largura) * pos["x"] / 100)
-        recorte = img.crop((x, 0, x + nova_largura, altura))
-    else:
-        nova_altura = int(largura / alvo)
-        y = int((altura - nova_altura) * pos["y"] / 100)
-        recorte = img.crop((0, y, largura, y + nova_altura))
-    return recorte.resize((400, 300))
-
+    """Simula .foto{aspect-ratio:4/3} + img{object-fit:contain}:
+    foto inteira visível, faixa vazia dos lados ou de cima/baixo."""
+    fundo = Image.new("RGB", (400, 300), (34, 38, 47))
+    copia = img.copy()
+    copia.thumbnail((400, 300))
+    fundo.paste(copia, ((400 - copia.width) // 2,
+                        (300 - copia.height) // 2))
+    return fundo
 
 def conferir_anel(img_exibida, caixa, rotulo):
     """Desenha o anel (%) na miniatura e exige o marcador dentro dele."""
@@ -74,8 +70,8 @@ alta = Image.new("RGB", (600, 1200), (40, 60, 90))
 ImageDraw.Draw(alta).rectangle([60, 500, 200, 640], fill=(255, 0, 255))
 conferir_anel(alta, [60, 500, 140, 140], "alta fora do centro")
 
-# 2b) print de tela alto, rostinho perto do topo: o recorte central
-# cortaria o rosto; o recorte tem que acompanhar e o anel aparecer
+# 2b) print de tela alto, rostinho perto do topo: com contain a
+# foto inteira aparece e o anel cai no rostinho mesmo assim
 printt = Image.new("RGB", (1080, 1920), (240, 240, 240))
 ImageDraw.Draw(printt).rectangle([105, 318, 195, 408], fill=(255, 0, 255))
 d_print = conferir_anel(printt, [105, 318, 90, 90], "print rostinho no topo")

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Fototeca — v1.0.13
+Fototeca — v1.0.14
 
 Programa de PC (Windows) que organiza a fototeca da família sem mandar
 nenhuma foto para a internet: roda só em 127.0.0.1, no PC de quem usa.
@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 # pasta do usuário (%LOCALAPPDATA%\Fototeca no Windows), para o programa
 # funcionar em qualquer PC só instalando, sem Python nem Docker.
 EMPACOTADO = getattr(sys, "frozen", False) or os.environ.get("FOTOTECA_INSTALADO") == "1"
-VERSAO = "1.0.13"
+VERSAO = "1.0.14"
 # Fonte do botão Atualizar: GitHub Releases do repositório da Fototeca.
 # Se o repositório for privado, a API sem login não enxerga as releases e
 # o botão avisa com honestidade (ver RELATORIO). Dá para trocar pela
@@ -136,6 +136,14 @@ def _bits_gradiente(cinza) -> int:
     return bits
 
 
+HASH_VERSAO = 2  # v2: reduz antes de converter (hash não mistura com v1)
+
+
+def _bits_numpy(matriz) -> int:
+    import numpy as np
+    return int.from_bytes(np.packbits(matriz).tobytes(), "big")
+
+
 def hash_parecida_da_imagem(im) -> tuple:
     """Três hashes perceptuais da mesma abertura: média 8x8 (a8),
     média 16x16 (a16) e gradiente 17x16 (d16).
@@ -145,11 +153,42 @@ def hash_parecida_da_imagem(im) -> tuple:
     no mesmo grupo). Medido numa amostra do índice dela: a8<=5 sozinho
     agrupava 64 de 216 fotos do grupo gigante; a8<=5 + a16<=32 +
     d16<=48 agrupava 11, mantendo ~80% dos pares parecidos de verdade.
+
+    v1.0.14 (reagrupamento a ~1 foto/s no PC dela): a foto é reduzida
+    para no máximo 96px ANTES de converter/girar — antes convertia e
+    girava a imagem inteira (PNG de 6000x4000/33 MB decodificado por
+    completo, três resizes a partir do tamanho cheio). Bits calculados
+    com numpy a partir de uma base 32x32 só. Medido com PNGs grandes
+    sintéticos: 1,20 -> 2,08 fotos/s só nessa parte; o ganho maior no
+    PC dela é a leitura ordenada por pasta (ver reagrupar).
     """
-    cinza = ImageOps.exif_transpose(im).convert("L")
-    return (_bits_media(cinza.resize((8, 8))),
-            _bits_media(cinza.resize((16, 16))),
-            _bits_gradiente(cinza.resize((17, 16))))
+    orientacao = 1
+    try:
+        orientacao = im.getexif().get(274, 1)
+    except Exception:
+        pass
+    pequena = im
+    if max(im.size) > 96:
+        pequena = im.copy()
+        # reducing_gap: redução em caixa por etapas, sem decodificar
+        # mais do que precisa para chegar a 96px (JPEG já vem do draft)
+        pequena.thumbnail((96, 96), Image.LANCZOS, reducing_gap=3.0)
+    if orientacao != 1:
+        pequena = ImageOps.exif_transpose(pequena)
+    cinza32 = pequena.convert("L").resize((32, 32), Image.LANCZOS)
+    try:
+        import numpy as np
+        base = np.asarray(cinza32, dtype=np.float32)
+        a16 = base.reshape(16, 2, 16, 2).mean(axis=(1, 3))
+        a8 = base.reshape(8, 4, 8, 4).mean(axis=(1, 3))
+        grad = np.asarray(cinza32.resize((17, 16), Image.LANCZOS), dtype=np.int16)
+        return (_bits_numpy(a8 >= a8.mean()),
+                _bits_numpy(a16 >= a16.mean()),
+                _bits_numpy(grad[:, :-1] > grad[:, 1:]))
+    except Exception:
+        return (_bits_media(cinza32.resize((8, 8), Image.LANCZOS)),
+                _bits_media(cinza32.resize((16, 16), Image.LANCZOS)),
+                _bits_gradiente(cinza32.resize((17, 16), Image.LANCZOS)))
 
 
 def hash_parecida(caminho: Path):
@@ -158,7 +197,7 @@ def hash_parecida(caminho: Path):
     try:
         with Image.open(caminho) as im:
             try:
-                im.draft("L", (64, 64))
+                im.draft("L", (128, 128))  # JPEG: decodifica reduzido
             except Exception:
                 pass
             return hash_parecida_da_imagem(im)
@@ -392,7 +431,7 @@ def info_imagem(caminho: Path) -> dict:
                         + "." + mili)
                     info["fonte_data_hora"] = "EXIF"
             try:
-                im.draft("L", (64, 64))  # JPEG: decodifica reduzido, bem mais rápido
+                im.draft("L", (128, 128))  # JPEG: decodifica reduzido, bem mais rápido
             except Exception:
                 pass
             info["_hash_parecida"] = hash_parecida_da_imagem(im)
@@ -441,6 +480,43 @@ def _salvar_cache_varredura(cache: dict):
         pass
 
 
+# Cache persistente de hashes das parecidas: uma linha por foto,
+# gravada na hora (append). Fechar/atualizar no meio do reagrupamento
+# não perde o que já foi lido — antes o cache só salvava a cada 2.000
+# fotos e o reagrupamento da Su (32.921 fotos) recomeçaria do zero.
+# Chave: caminho + bytes + data do arquivo; hash_v separa o método.
+def _carregar_hashes_parecidas() -> dict:
+    hashes = {}
+    try:
+        with open(DADOS / "hashes-parecidas.jsonl", encoding="utf-8") as f:
+            for linha in f:
+                try:
+                    reg = json.loads(linha)
+                except Exception:
+                    continue
+                if reg.get("hash_v") == HASH_VERSAO and reg.get("hash"):
+                    hashes[reg["caminho"]] = reg
+    except OSError:
+        pass
+    return hashes
+
+
+def _anexar_hash_parecida(caminho, bytes_, mtime, hash_texto, arquivo=None):
+    reg = {"caminho": caminho, "bytes": bytes_, "mtime": mtime,
+           "hash": hash_texto, "hash_v": HASH_VERSAO}
+    linha = json.dumps(reg, ensure_ascii=False) + "\n"
+    if arquivo is not None:
+        arquivo.write(linha)
+    else:
+        try:
+            with open(DADOS / "hashes-parecidas.jsonl", "a",
+                      encoding="utf-8") as f:
+                f.write(linha)
+        except OSError:
+            pass
+    return reg
+
+
 def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
     """Varredura somente-leitura. `progresso` é chamado com
     {etapa, feitos, total} para a tela mostrar o andamento."""
@@ -470,6 +546,11 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
                 if len(arquivos) >= limite:
                     break
 
+    # Ordem por caminho: no HD externo, ler pasta a pasta em sequência
+    # é muito mais rápido que pular de pasta em pasta (seek). Medido no
+    # PC da Su: reagrupamento fora de ordem, 4 leitores, ~1 foto/s com
+    # CPU a 10% — era o disco esperando, não o cálculo.
+    arquivos.sort(key=lambda p: str(p).lower())
     itens = {}
     hashes_parecidas = {}
     total = len(arquivos)
@@ -482,7 +563,8 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
         if (guardado and guardado.get("bytes") == st.st_size
                 and guardado.get("mtime") == st.st_mtime
                 and (p.suffix.lower() in EXT_VIDEO
-                     or guardado.get("hash_parecida"))):
+                     or (guardado.get("hash_parecida")
+                         and guardado.get("hash_v") == HASH_VERSAO))):
             dados = {
                 "caminho": str(p),
                 "relativo": str(p.relative_to(raiz)) if raiz in p.parents or p.parent == raiz else p.name,
@@ -531,6 +613,7 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
                 "data_hora_foto": dados.get("data_hora_foto"),
                 "fonte_data_hora": dados.get("fonte_data_hora"),
                 "hash_parecida": hash_para_texto(h) if isinstance(h, tuple) else h,
+                "hash_v": HASH_VERSAO,
                 "sha256": dados.pop("_sha256", None),
             }
             itens[str(p)] = dados
@@ -607,7 +690,8 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
     for membros in agrupar_parecidas(hashes, hashes_exatos, pesos):
         # hash guardado no grupo: reagrupar depois não relê a foto
         lista = [{**itens[m],
-                  "hash_parecida": hash_para_texto(_normalizar_hash(hashes[m]))}
+                  "hash_parecida": hash_para_texto(_normalizar_hash(hashes[m])),
+                  "hash_v": HASH_VERSAO}
                  for m in membros if m in itens]
         if len(lista) < 2:
             continue
@@ -893,47 +977,81 @@ def reagrupar_parecidas_guardadas(progresso=None) -> dict:
     for grupo in resultado.get("parecidas", []):
         for it in grupo.get("itens", []):
             itens_por_caminho[it["caminho"]] = it
-    caminhos = list(itens_por_caminho)
+    # Ordem por caminho (pasta a pasta, em sequência) + só 2 leitores:
+    # no HD externo da Su, 4 leitores pulando entre pastas faziam
+    # ~1 foto/s (CPU a 10%, disco em seek); sequencial o disco entrega.
+    caminhos = sorted(itens_por_caminho, key=lambda c: c.lower())
     total = len(caminhos)
     cache = _carregar_cache_varredura()
+    hashes_guardados = _carregar_hashes_parecidas()
     hashes = {}
     feitos = 0
+    do_cache = 0
 
     def ler_hash(caminho):
-        guardado = cache.get(caminho) or {}
         it = itens_por_caminho[caminho]
-        if guardado.get("hash_parecida") and guardado.get("bytes") == it["bytes"]:
-            return caminho, guardado["hash_parecida"]
-        if it.get("hash_parecida"):
-            return caminho, it["hash_parecida"]
+        reg = hashes_guardados.get(caminho) or {}
+        if (reg.get("hash") and reg.get("bytes") == it["bytes"]
+                and (not reg.get("mtime")
+                     or not it.get("data_hora_arquivo")
+                     or reg["mtime"] == it["data_hora_arquivo"])):
+            return caminho, reg["hash"], True
+        guardado = cache.get(caminho) or {}
+        if (guardado.get("hash_parecida")
+                and guardado.get("hash_v") == HASH_VERSAO
+                and guardado.get("bytes") == it["bytes"]):
+            return caminho, guardado["hash_parecida"], True
+        if it.get("hash_parecida") and it.get("hash_v") == HASH_VERSAO:
+            return caminho, it["hash_parecida"], True
         h = hash_parecida(Path(caminho))
-        return caminho, (hash_para_texto(h) if h else None)
+        return caminho, (hash_para_texto(h) if h else None), False
 
     avisar("Reagrupando as parecidas sem encadear…", 0, total)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-        futuros = {executor.submit(ler_hash, c): c for c in caminhos}
-        for futuro in concurrent.futures.as_completed(futuros):
-            feitos += 1
-            try:
-                caminho, h = futuro.result()
-            except Exception:
-                continue
-            if h:
-                hashes[caminho] = h
-                it = itens_por_caminho[caminho]
-                cache[caminho] = {**cache.get(caminho, {}),
-                                  "bytes": it["bytes"],
-                                  "hash_parecida": h}
-            if feitos % 200 == 0 or feitos == total:
-                avisar("Reagrupando as parecidas sem encadear…", feitos, total)
-            if feitos % 2000 == 0:
-                _salvar_cache_varredura(cache)
+    # Append aberto durante o trabalho: cada hash novo cai no disco na
+    # hora (flush a cada 50), então fechar/atualizar retoma do cache.
+    try:
+        arquivo_hashes = open(DADOS / "hashes-parecidas.jsonl", "a",
+                              encoding="utf-8")
+    except OSError:
+        arquivo_hashes = None
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            futuros = {executor.submit(ler_hash, c): c for c in caminhos}
+            for futuro in concurrent.futures.as_completed(futuros):
+                feitos += 1
+                try:
+                    caminho, h, veio_cache = futuro.result()
+                except Exception:
+                    continue
+                if veio_cache:
+                    do_cache += 1
+                if h:
+                    hashes[caminho] = h
+                    it = itens_por_caminho[caminho]
+                    cache[caminho] = {**cache.get(caminho, {}),
+                                      "bytes": it["bytes"],
+                                      "hash_parecida": h,
+                                      "hash_v": HASH_VERSAO}
+                    if not veio_cache:
+                        _anexar_hash_parecida(
+                            caminho, it["bytes"],
+                            it.get("data_hora_arquivo"), h,
+                            arquivo=arquivo_hashes)
+                        if arquivo_hashes and feitos % 50 == 0:
+                            arquivo_hashes.flush()
+                if feitos % 100 == 0 or feitos == total:
+                    avisar("Reagrupando as parecidas sem encadear…",
+                           feitos, total)
+    finally:
+        if arquivo_hashes:
+            arquivo_hashes.close()
     _salvar_cache_varredura(cache)
 
     pesos = {c: itens_por_caminho[c]["bytes"] for c in hashes}
     parecidas = []
     for membros in agrupar_parecidas(hashes, pesos=pesos):
-        lista = [{**itens_por_caminho[m], "hash_parecida": hashes[m]}
+        lista = [{**itens_por_caminho[m], "hash_parecida": hashes[m],
+                       "hash_v": HASH_VERSAO}
                  for m in membros if m in itens_por_caminho]
         if len(lista) < 2:
             continue

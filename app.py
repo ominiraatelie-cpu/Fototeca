@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Fototeca — v1.0.12
+Fototeca — v1.0.13
 
 Programa de PC (Windows) que organiza a fototeca da família sem mandar
 nenhuma foto para a internet: roda só em 127.0.0.1, no PC de quem usa.
@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 # pasta do usuário (%LOCALAPPDATA%\Fototeca no Windows), para o programa
 # funcionar em qualquer PC só instalando, sem Python nem Docker.
 EMPACOTADO = getattr(sys, "frozen", False) or os.environ.get("FOTOTECA_INSTALADO") == "1"
-VERSAO = "1.0.12"
+VERSAO = "1.0.13"
 # Fonte do botão Atualizar: GitHub Releases do repositório da Fototeca.
 # Se o repositório for privado, a API sem login não enxerga as releases e
 # o botão avisa com honestidade (ver RELATORIO). Dá para trocar pela
@@ -87,6 +87,7 @@ def itens_do_indice() -> list:
 
 
 def resumo() -> dict:
+    filtrado = filtrar_resultado_decidido(carregar_resultado_varredura() or {})
     itens = itens_do_indice()
     pessoas = MOTOR.pessoas() if MOTOR else []
     return {
@@ -97,8 +98,8 @@ def resumo() -> dict:
         "pessoas": len(pessoas),
         "pessoas_com_nome": len([p for p in pessoas if p["nome"]]),
         "quarentena": quarentena_status()["quantidade"],
-        "grupos_parecidos": len((carregar_resultado_varredura() or {}).get("parecidas", [])),
-        "grupos_exatos": len((carregar_resultado_varredura() or {}).get("exatas", [])),
+        "grupos_parecidos": len(filtrado.get("parecidas", [])),
+        "grupos_exatos": len(filtrado.get("exatas", [])),
         "rostos": MOTOR.status() if MOTOR else {"rodando": False},
         "ultimas": sorted(itens, key=lambda i: i.get("data_foto") or i.get("modificado") or "",
                            reverse=True)[:12],
@@ -113,25 +114,101 @@ def sha256_arquivo(caminho: Path) -> str:
     return h.hexdigest()
 
 
-def ahash(caminho: Path):
-    """Hash perceptual simples (média 8x8). Acha parecidas: WhatsApp, recorte leve, sequência."""
+def _bits_media(cinza) -> int:
+    pixels = list(cinza.getdata())
+    media = sum(pixels) / len(pixels)
+    bits = 0
+    for p in pixels:
+        bits = (bits << 1) | (1 if p >= media else 0)
+    return bits
+
+
+def _bits_gradiente(cinza) -> int:
+    """dHash: compara cada pixel com o vizinho da direita. Pega o
+    desenho da foto (bordas), não só o fundo claro/escuro."""
+    largura, altura = cinza.size
+    pixels = list(cinza.getdata())
+    bits = 0
+    for y in range(altura):
+        for x in range(largura - 1):
+            bits = (bits << 1) | (1 if pixels[y * largura + x]
+                                  > pixels[y * largura + x + 1] else 0)
+    return bits
+
+
+def hash_parecida_da_imagem(im) -> tuple:
+    """Três hashes perceptuais da mesma abertura: média 8x8 (a8),
+    média 16x16 (a16) e gradiente 17x16 (d16).
+
+    Só o a8 encadeava milhares de fotos de fundo parecido (print da
+    Su, 18/12/2026: "Grupo com 20361 parecidas" — mockups diferentes
+    no mesmo grupo). Medido numa amostra do índice dela: a8<=5 sozinho
+    agrupava 64 de 216 fotos do grupo gigante; a8<=5 + a16<=32 +
+    d16<=48 agrupava 11, mantendo ~80% dos pares parecidos de verdade.
+    """
+    cinza = ImageOps.exif_transpose(im).convert("L")
+    return (_bits_media(cinza.resize((8, 8))),
+            _bits_media(cinza.resize((16, 16))),
+            _bits_gradiente(cinza.resize((17, 16))))
+
+
+def hash_parecida(caminho: Path):
     if not TEM_PIL:
         return None
     try:
         with Image.open(caminho) as im:
-            cinza = im.convert("L").resize((8, 8))
-            pixels = list(cinza.getdata())
-        media = sum(pixels) / len(pixels)
-        bits = 0
-        for p in pixels:
-            bits = (bits << 1) | (1 if p >= media else 0)
-        return bits
+            try:
+                im.draft("L", (64, 64))
+            except Exception:
+                pass
+            return hash_parecida_da_imagem(im)
     except Exception:
         return None
 
 
+def ahash(caminho: Path):
+    """Compatibilidade: só o hash médio 8x8."""
+    h = hash_parecida(caminho)
+    return h[0] if h else None
+
+
 def distancia(a: int, b: int) -> int:
     return (a ^ b).bit_count()
+
+
+# Limiares do critério combinado (medidos no índice da Su, ver acima)
+DIST_A8, DIST_A16, DIST_D16 = 5, 32, 48
+
+
+def _normalizar_hash(h):
+    if isinstance(h, (list, tuple)) and len(h) == 3:
+        return tuple(h)
+    if isinstance(h, str) and "-" in h:
+        try:
+            return tuple(int(parte, 16) for parte in h.split("-"))
+        except ValueError:
+            return None
+    if isinstance(h, int):
+        return (h, None, None)
+    return None
+
+
+def hash_para_texto(h) -> str:
+    return "-".join(f"{parte:x}" for parte in h)
+
+
+def parecidas_de_verdade(h1, h2) -> bool:
+    """Critério combinado: fundo (a8), detalhe (a16) e desenho (d16)
+    têm que concordar. Hash antigo só com a8 usa só o a8."""
+    if distancia(h1[0], h2[0]) > DIST_A8:
+        return False
+    if h1[1] is not None and h2[1] is not None:
+        if distancia(h1[1], h2[1]) > DIST_A16:
+            return False
+    if h1[2] is not None and h2[2] is not None:
+        if distancia(h1[2], h2[2]) > DIST_D16:
+            return False
+    return True
 
 
 # Bandas do hash de 64 bits: com distância máxima 5, pelo princípio da
@@ -142,54 +219,73 @@ BANDAS = [(53, 11), (42, 11), (31, 11), (20, 11), (10, 10), (0, 10)]
 
 
 def agrupar_parecidas(hashes: dict, hashes_exatos: dict = None,
-                      distancia_max: int = 5) -> list:
-    """Agrupa chaves cujos hashes perceptuais distam <= distancia_max.
-    Mesmo critério do par a par antigo, sem o custo quadrático."""
+                      pesos: dict = None) -> list:
+    """Agrupa fotos realmente parecidas entre si, sem encadear.
+
+    Antes era union-find (single-linkage): A~B, B~C, C~D... e o grupo
+    crescia até 20.361 fotos que não se parecem (print da Su,
+    18/12/2026). Agora é líder (representante): cada foto só entra num
+    grupo se for parecida com a foto líder dele pelo critério
+    combinado — a cadeia não anda. A líder é a maior do grupo
+    (pesos = bytes), que costuma ser o original.
+    """
     hashes_exatos = hashes_exatos or {}
-    pai = {k: k for k in hashes}
-
-    def acha(x):
-        while pai[x] != x:
-            pai[x] = pai[pai[x]]
-            x = pai[x]
-        return x
-
-    def une(a, b):
-        ra, rb = acha(a), acha(b)
-        if ra != rb:
-            pai[ra] = rb
-
-    # Hash idêntico: une direto, um representante por hash entra nas bandas
-    por_hash = {}
+    pesos = pesos or {}
+    norm = {}
     for k, h in hashes.items():
+        nh = _normalizar_hash(h)
+        if nh is not None:
+            norm[k] = nh
+    # Hash idêntico: um representante por hash, os outros vão junto
+    por_hash = {}
+    for k, h in norm.items():
         por_hash.setdefault(h, []).append(k)
     representantes = []
-    for h, chaves in por_hash.items():
-        for outra in chaves[1:]:
-            une(chaves[0], outra)
+    for chaves in por_hash.values():
+        chaves.sort(key=lambda k: (-pesos.get(k, 0), str(k)))
         representantes.append(chaves[0])
+    representantes.sort(key=lambda k: (-pesos.get(k, 0), str(k)))
 
-    indice = {}  # (banda, valor) -> representantes já vistos
+    grupos = []          # lista de listas; [0] é a líder
+    indice = {}          # (banda, valor) -> índices de grupos (líderes)
     for k in representantes:
-        h = hashes[k]
+        h = norm[k]
         candidatos = set()
         for bi, (desloc, largura) in enumerate(BANDAS):
-            valor = (h >> desloc) & ((1 << largura) - 1)
+            valor = (h[0] >> desloc) & ((1 << largura) - 1)
             candidatos.update(indice.get((bi, valor), ()))
-        for outra in candidatos:
+        melhor, melhor_nota = None, None
+        for gi in candidatos:
+            lider = grupos[gi][0]
             if (hashes_exatos.get(k)
-                    and hashes_exatos.get(k) == hashes_exatos.get(outra)):
+                    and hashes_exatos.get(k) == hashes_exatos.get(lider)):
                 continue  # já é duplicada exata, não parecida
-            if distancia(h, hashes[outra]) <= distancia_max:
-                une(k, outra)
-        for bi, (desloc, largura) in enumerate(BANDAS):
-            valor = (h >> desloc) & ((1 << largura) - 1)
-            indice.setdefault((bi, valor), []).append(k)
+            lh = norm[lider]
+            if not parecidas_de_verdade(h, lh):
+                continue
+            nota = (distancia(h[1], lh[1]) if h[1] is not None
+                    and lh[1] is not None else 0) + \
+                   (distancia(h[2], lh[2]) if h[2] is not None
+                    and lh[2] is not None else 0)
+            if melhor_nota is None or nota < melhor_nota:
+                melhor, melhor_nota = gi, nota
+        if melhor is None:
+            grupos.append([k])
+            gi = len(grupos) - 1
+            for bi, (desloc, largura) in enumerate(BANDAS):
+                valor = (h[0] >> desloc) & ((1 << largura) - 1)
+                indice.setdefault((bi, valor), []).append(gi)
+        else:
+            grupos[melhor].append(k)
 
-    grupos = {}
-    for k in hashes:
-        grupos.setdefault(acha(k), []).append(k)
-    return [m for m in grupos.values() if len(m) >= 2]
+    saida = []
+    for grupo in grupos:
+        membros = []
+        for rep in grupo:
+            membros.extend(por_hash[norm[rep]])
+        if len(membros) >= 2:
+            saida.append(membros)
+    return saida
 
 
 _RE_DATA_NOME = re.compile(
@@ -256,7 +352,7 @@ def info_imagem(caminho: Path) -> dict:
     """Dimensões, data EXIF e hash perceptual numa abertura só do arquivo
     (antes eram duas aberturas por foto — pesava em dezenas de milhares)."""
     info = {"largura": None, "altura": None, "data_foto": None,
-            "data_hora_foto": None, "fonte_data_hora": None, "_ahash": None}
+            "data_hora_foto": None, "fonte_data_hora": None, "_hash_parecida": None}
     if not TEM_PIL:
         return info
     try:
@@ -299,13 +395,7 @@ def info_imagem(caminho: Path) -> dict:
                 im.draft("L", (64, 64))  # JPEG: decodifica reduzido, bem mais rápido
             except Exception:
                 pass
-            cinza = im.convert("L").resize((8, 8))
-            pixels = list(cinza.getdata())
-            media = sum(pixels) / len(pixels)
-            bits = 0
-            for px in pixels:
-                bits = (bits << 1) | (1 if px >= media else 0)
-            info["_ahash"] = bits
+            info["_hash_parecida"] = hash_parecida_da_imagem(im)
     except Exception:
         pass
     return info
@@ -381,7 +471,7 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
                     break
 
     itens = {}
-    ahashes = {}
+    hashes_parecidas = {}
     total = len(arquivos)
     cache = _carregar_cache_varredura()
     cache_novo = {}
@@ -390,7 +480,9 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
         st = p.stat()
         guardado = cache.get(str(p))
         if (guardado and guardado.get("bytes") == st.st_size
-                and guardado.get("mtime") == st.st_mtime):
+                and guardado.get("mtime") == st.st_mtime
+                and (p.suffix.lower() in EXT_VIDEO
+                     or guardado.get("hash_parecida"))):
             dados = {
                 "caminho": str(p),
                 "relativo": str(p.relative_to(raiz)) if raiz in p.parents or p.parent == raiz else p.name,
@@ -406,7 +498,7 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
                 "fonte_data_hora": guardado.get("fonte_data_hora"),
                 "data_hora_arquivo": datetime.fromtimestamp(
                     st.st_mtime).isoformat(timespec="milliseconds"),
-                "_ahash": guardado.get("ahash"),
+                "_hash_parecida": guardado.get("hash_parecida"),
                 "_sha256": guardado.get("sha256"),
                 "_mtime": st.st_mtime,
             }
@@ -429,16 +521,16 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
                 dados = futuro.result()
             except OSError:
                 continue
-            h = dados.pop("_ahash", None)
+            h = dados.pop("_hash_parecida", None)
             if h is not None:
-                ahashes[str(p)] = h
+                hashes_parecidas[str(p)] = h
             cache_novo[str(p)] = {
                 "bytes": dados["bytes"], "mtime": dados.pop("_mtime", None),
                 "largura": dados.get("largura"), "altura": dados.get("altura"),
                 "data_foto": dados.get("data_foto"),
                 "data_hora_foto": dados.get("data_hora_foto"),
                 "fonte_data_hora": dados.get("fonte_data_hora"),
-                "ahash": h,
+                "hash_parecida": hash_para_texto(h) if isinstance(h, tuple) else h,
                 "sha256": dados.pop("_sha256", None),
             }
             itens[str(p)] = dados
@@ -508,11 +600,15 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
             vistos.add(h)
         unicas.append(p)
     fotos = unicas
-    hashes = {str(p): ahashes[str(p)] for p in fotos if str(p) in ahashes}
+    hashes = {str(p): hashes_parecidas[str(p)] for p in fotos if str(p) in hashes_parecidas}
     avisar("Agrupando fotos parecidas…", len(hashes), len(hashes))
     parecidas = []
-    for membros in agrupar_parecidas(hashes, hashes_exatos):
-        lista = [itens[m] for m in membros if m in itens]
+    pesos = {str(p): itens[str(p)]["bytes"] for p in fotos if str(p) in itens}
+    for membros in agrupar_parecidas(hashes, hashes_exatos, pesos):
+        # hash guardado no grupo: reagrupar depois não relê a foto
+        lista = [{**itens[m],
+                  "hash_parecida": hash_para_texto(_normalizar_hash(hashes[m]))}
+                 for m in membros if m in itens]
         if len(lista) < 2:
             continue
         maior = max(i["bytes"] for i in lista)
@@ -542,12 +638,14 @@ def varrer(pasta: str, limite: int = 200000, progresso=None) -> dict:
         "libera_exatas_bytes": sum(g["libera_bytes"] for g in exatas),
         "libera_parecidas_bytes": sum(g["libera_bytes"] for g in parecidas),
         "somente_leitura": True,
+        "agrupamento": 2,
         "quando": datetime.now().isoformat(timespec="seconds"),
     }
     # Persiste para fechar/abrir (e atualizar) sem varrer de novo:
     # o card de grupos parecidos não pode voltar para "—".
     salvar_resultado_varredura(resultado)
-    return resultado
+    # A tela recebe só o que falta decidir (decisão guardada não volta)
+    return filtrar_resultado_decidido(resultado)
 
 
 def salvar_resultado_varredura(resultado: dict):
@@ -576,6 +674,314 @@ def carregar_resultado_varredura():
         for it in grupo.get("itens", []):
             completar_data_hora(it)
     return resultado
+
+
+# ---------- decisões das Duplicadas (guardadas de verdade) ----------
+# Pedido da Su (18/12/2026): "quando clicar em fica as duas nao
+# aparece mais em duplicadas". Antes a decisão só ia para um
+# decisoes.jsonl que ninguém lia de volta — ela clicou "Ficam as
+# duas" 3 vezes no mesmo grupo gigante e ele voltava sempre.
+# Agora: decisoes-duplicadas.json é a fonte da verdade; a fila, o
+# contador do menu e o resumo só mostram o que falta decidir.
+_DECISOES_TRAVA = threading.RLock()
+
+
+def _arquivo_decisoes() -> Path:
+    return DADOS / "decisoes-duplicadas.json"
+
+
+def _salvar_decisoes(decisoes: list):
+    temporario = DADOS / "decisoes-duplicadas.json.tmp"
+    temporario.write_text(json.dumps({"decisoes": decisoes},
+                                     ensure_ascii=False), encoding="utf-8")
+    temporario.replace(_arquivo_decisoes())
+
+
+def _migrar_decisoes_antigas() -> list:
+    """decisoes.jsonl antigo -> decisões de verdade, sem duplicar.
+
+    O par decidido era os dois primeiros caminhos do grupo (A e B da
+    tela). Clicar de novo no mesmo par não cria decisão nova.
+    """
+    decisoes, vistos = [], set()
+    arquivo = DADOS / "decisoes.jsonl"
+    if not arquivo.is_file():
+        return decisoes
+    for linha in arquivo.read_text(encoding="utf-8", errors="ignore").splitlines():
+        try:
+            antiga = json.loads(linha)
+        except Exception:
+            continue
+        caminhos = antiga.get("caminhos") or []
+        escolha = antiga.get("escolha")
+        if escolha not in ("a", "b", "duas") or len(caminhos) < 2:
+            continue
+        a, b = caminhos[0], caminhos[1]
+        chave = (escolha, frozenset((a, b)))
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        decisoes.append(_nova_decisao(escolha, a, b,
+                                      caminhos if len(caminhos) <= 100 else None,
+                                      antiga.get("quando")))
+    return decisoes
+
+
+def _nova_decisao(escolha: str, a: str, b: str, grupo=None,
+                  quando=None) -> dict:
+    decisao = {"escolha": escolha, "a": a, "b": b,
+               "quando": quando or datetime.now().isoformat(timespec="seconds"),
+               "aplicado": False}
+    if escolha == "a":
+        decisao["vencedora"], decisao["perdedora"] = a, b
+    elif escolha == "b":
+        decisao["vencedora"], decisao["perdedora"] = b, a
+    if escolha == "duas" and grupo and len(grupo) <= 100:
+        decisao["grupo"] = list(grupo)
+    return decisao
+
+
+def carregar_decisoes() -> list:
+    """Decisões guardadas, reconciliadas com a quarentena: perdedora
+    que já foi movida (manifesto esperando/apagado) está aplicada;
+    restaurada volta a ser pendente (restaurar converte em 'duas',
+    ver restaurar_tudo)."""
+    with _DECISOES_TRAVA:
+        arquivo = _arquivo_decisoes()
+        if arquivo.is_file():
+            try:
+                decisoes = json.loads(
+                    arquivo.read_text(encoding="utf-8")).get("decisoes", [])
+            except Exception:
+                decisoes = []
+        else:
+            decisoes = _migrar_decisoes_antigas()
+            try:
+                _salvar_decisoes(decisoes)
+            except OSError:
+                pass
+    movidas = {e["origem"] for e in ler_manifesto()
+               if e.get("status") in ("esperando", "apagado")}
+    for d in decisoes:
+        if d.get("perdedora"):
+            d["aplicado"] = d["perdedora"] in movidas
+    return decisoes
+
+
+def registrar_decisao(corpo: dict) -> dict:
+    escolha = corpo.get("escolha")
+    caminhos = corpo.get("caminhos") or []
+    a = corpo.get("a") or (caminhos[0] if len(caminhos) > 0 else None)
+    b = corpo.get("b") or (caminhos[1] if len(caminhos) > 1 else None)
+    if escolha not in ("a", "b", "duas") or not a or not b or a == b:
+        return {"erro": "decisão inválida"}
+    grupo = corpo.get("grupo") or (caminhos if escolha == "duas" else None)
+    with _DECISOES_TRAVA:
+        decisoes = carregar_decisoes()
+        # Mesmo par de novo não duplica; decisão nova troca a antiga
+        decisoes = [d for d in decisoes
+                    if frozenset((d.get("a"), d.get("b"))) != frozenset((a, b))
+                    or d.get("aplicado")]
+        decisoes.append(_nova_decisao(escolha, a, b, grupo,
+                                      corpo.get("quando")))
+        _salvar_decisoes(decisoes)
+    return {"ok": True, "registrado": True, "moveu_arquivo": False}
+
+
+def desfazer_decisao(corpo: dict) -> dict:
+    caminhos = corpo.get("caminhos") or []
+    a = corpo.get("a") or (caminhos[0] if len(caminhos) > 0 else None)
+    b = corpo.get("b") or (caminhos[1] if len(caminhos) > 1 else None)
+    if not a or not b:
+        return {"erro": "decisão inválida"}
+    with _DECISOES_TRAVA:
+        decisoes = carregar_decisoes()
+        for i in range(len(decisoes) - 1, -1, -1):
+            d = decisoes[i]
+            if (frozenset((d.get("a"), d.get("b"))) == frozenset((a, b))
+                    and not d.get("aplicado")):
+                del decisoes[i]
+                break
+        _salvar_decisoes(decisoes)
+    return {"ok": True}
+
+
+def _marcar_decisoes_aplicadas(perdedoras_movidas: list):
+    if not perdedoras_movidas:
+        return
+    movidas = set(perdedoras_movidas)
+    with _DECISOES_TRAVA:
+        decisoes = carregar_decisoes()
+        mudou = False
+        for d in decisoes:
+            if d.get("perdedora") in movidas and not d.get("aplicado"):
+                d["aplicado"] = True
+                mudou = True
+        if mudou:
+            _salvar_decisoes(decisoes)
+
+
+def filtrar_resultado_decidido(resultado: dict) -> dict:
+    """Só o que falta decidir: par/grupo decidido e perdedora já
+    aplicada não voltam à fila — nem fechando/abrir, nem
+    atualizando, nem varrendo de novo."""
+    if not resultado:
+        return resultado
+    decisoes = carregar_decisoes()
+    perdedoras_aplicadas = {d["perdedora"] for d in decisoes
+                            if d.get("perdedora") and d.get("aplicado")}
+    pares_decididos = {frozenset((d["a"], d["b"])) for d in decisoes
+                       if d.get("a") and d.get("b")}
+    grupos_duas = [set(d["grupo"]) for d in decisoes
+                   if d.get("escolha") == "duas" and d.get("grupo")]
+    pendentes = [d["perdedora"] for d in decisoes
+                 if d.get("perdedora") and not d.get("aplicado")]
+
+    def filtrar_grupos(grupos):
+        saida = []
+        for grupo in grupos or []:
+            itens = [it for it in grupo.get("itens", [])
+                     if it["caminho"] not in perdedoras_aplicadas]
+            if len(itens) < 2:
+                continue
+            caminhos = {it["caminho"] for it in itens}
+            if any(caminhos <= g for g in grupos_duas):
+                continue  # "ficam as duas" no grupo inteiro
+            total_pares = len(itens) * (len(itens) - 1) // 2
+            decididos = sum(1 for par in pares_decididos if par <= caminhos)
+            if decididos >= total_pares:
+                continue  # todos os pares já decididos
+            maior = max(it["bytes"] for it in itens)
+            saida.append({**grupo, "itens": itens,
+                          "libera_bytes": sum(it["bytes"] for it in itens) - maior})
+        return saida
+
+    parecidas = filtrar_grupos(resultado.get("parecidas"))
+    exatas = filtrar_grupos(resultado.get("exatas"))
+    return {**resultado,
+            "parecidas": parecidas,
+            "exatas": exatas,
+            "libera_parecidas_bytes": sum(g["libera_bytes"] for g in parecidas),
+            "libera_exatas_bytes": sum(g["libera_bytes"] for g in exatas),
+            "decisoes_pares": [sorted(par) for par in pares_decididos],
+            "decisoes_pendentes": pendentes,
+            "reagrupar_necessario": bool(
+                parecidas and resultado.get("agrupamento") != 2)}
+
+
+# ---------- reagrupar o resultado guardado (sem varrer tudo) ----------
+# Resultado antigo (agrupamento encadeado, sem hash guardado) é
+# reagrupado lendo só as fotos que estão nos grupos de parecidas,
+# com progresso. Decisões guardadas continuam valendo (filtro acima).
+REAGRUPAR = {"rodando": False, "etapa": "", "feitos": 0, "total": 0,
+             "erro": None, "inicio": None}
+_REAGRUPAR_TRAVA = threading.Lock()
+
+
+def reagrupar_parecidas_guardadas(progresso=None) -> dict:
+    def avisar(etapa, feitos=0, total=0):
+        if progresso:
+            try:
+                progresso({"etapa": etapa, "feitos": feitos, "total": total})
+            except Exception:
+                pass
+
+    resultado = carregar_resultado_varredura()
+    if not resultado:
+        return {"erro": "Nenhuma varredura guardada."}
+    itens_por_caminho = {}
+    for grupo in resultado.get("parecidas", []):
+        for it in grupo.get("itens", []):
+            itens_por_caminho[it["caminho"]] = it
+    caminhos = list(itens_por_caminho)
+    total = len(caminhos)
+    cache = _carregar_cache_varredura()
+    hashes = {}
+    feitos = 0
+
+    def ler_hash(caminho):
+        guardado = cache.get(caminho) or {}
+        it = itens_por_caminho[caminho]
+        if guardado.get("hash_parecida") and guardado.get("bytes") == it["bytes"]:
+            return caminho, guardado["hash_parecida"]
+        if it.get("hash_parecida"):
+            return caminho, it["hash_parecida"]
+        h = hash_parecida(Path(caminho))
+        return caminho, (hash_para_texto(h) if h else None)
+
+    avisar("Reagrupando as parecidas sem encadear…", 0, total)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+        futuros = {executor.submit(ler_hash, c): c for c in caminhos}
+        for futuro in concurrent.futures.as_completed(futuros):
+            feitos += 1
+            try:
+                caminho, h = futuro.result()
+            except Exception:
+                continue
+            if h:
+                hashes[caminho] = h
+                it = itens_por_caminho[caminho]
+                cache[caminho] = {**cache.get(caminho, {}),
+                                  "bytes": it["bytes"],
+                                  "hash_parecida": h}
+            if feitos % 200 == 0 or feitos == total:
+                avisar("Reagrupando as parecidas sem encadear…", feitos, total)
+            if feitos % 2000 == 0:
+                _salvar_cache_varredura(cache)
+    _salvar_cache_varredura(cache)
+
+    pesos = {c: itens_por_caminho[c]["bytes"] for c in hashes}
+    parecidas = []
+    for membros in agrupar_parecidas(hashes, pesos=pesos):
+        lista = [{**itens_por_caminho[m], "hash_parecida": hashes[m]}
+                 for m in membros if m in itens_por_caminho]
+        if len(lista) < 2:
+            continue
+        lista.sort(key=lambda i: -i["bytes"])
+        maior = lista[0]["bytes"]
+        parecidas.append({"tipo": "parecida", "itens": lista,
+                          "libera_bytes": sum(i["bytes"] for i in lista) - maior})
+    parecidas.sort(key=lambda g: -g["libera_bytes"])
+    resultado = {**resultado, "parecidas": parecidas, "agrupamento": 2,
+                 "libera_parecidas_bytes": sum(g["libera_bytes"]
+                                               for g in parecidas)}
+    salvar_resultado_varredura(resultado)
+    VARREDURA["resultado"] = resultado
+    return filtrar_resultado_decidido(resultado)
+
+
+def iniciar_reagrupar() -> dict:
+    with _REAGRUPAR_TRAVA:
+        if REAGRUPAR["rodando"]:
+            return {"erro": "Já está reagrupando."}
+        REAGRUPAR.update({"rodando": True, "etapa": "Começando…",
+                          "feitos": 0, "total": 0, "erro": None,
+                          "inicio": time.time()})
+
+    def trabalho():
+        try:
+            resultado = reagrupar_parecidas_guardadas(
+                progresso=lambda e: REAGRUPAR.update(
+                    {"etapa": e["etapa"], "feitos": e["feitos"],
+                     "total": e["total"]}))
+            if resultado.get("erro"):
+                REAGRUPAR["erro"] = resultado["erro"]
+        except Exception as e:
+            REAGRUPAR["erro"] = str(e)
+        finally:
+            REAGRUPAR["rodando"] = False
+            REAGRUPAR["etapa"] = "Pronto" if not REAGRUPAR["erro"] else "Não consegui"
+
+    threading.Thread(target=trabalho, daemon=True).start()
+    return {"ok": True}
+
+
+def status_reagrupar() -> dict:
+    return {"rodando": REAGRUPAR["rodando"], "etapa": REAGRUPAR["etapa"],
+            "feitos": REAGRUPAR["feitos"], "total": REAGRUPAR["total"],
+            "erro": REAGRUPAR["erro"],
+            "segundos": round(time.time() - REAGRUPAR["inicio"])
+            if REAGRUPAR["inicio"] else 0}
 
 
 # Varredura em segundo plano com progresso para a tela acompanhar
@@ -759,6 +1165,7 @@ def aplicar_decisoes(perdedoras: list) -> dict:
         entradas.append(entrada)
         movidos.append(entrada)
     salvar_manifesto(entradas)
+    _marcar_decisoes_aplicadas([e["origem"] for e in movidos])
     return {"movidos": movidos, "erros": erros, "pasta": str(pasta)}
 
 
@@ -794,6 +1201,19 @@ def restaurar_tudo() -> dict:
         e["restaurado_para"] = str(volta)
         restaurados.append(e)
     salvar_manifesto(entradas)
+    # Restaurar é dizer "ficam as duas": a decisão de perdedora vira
+    # "duas" pra foto restaurada não voltar à fila nem ser movida de novo
+    if restaurados:
+        voltas = {e["origem"] for e in restaurados}
+        with _DECISOES_TRAVA:
+            decisoes = carregar_decisoes()
+            for d in decisoes:
+                if d.get("perdedora") in voltas:
+                    d["escolha"] = "duas"
+                    d.pop("vencedora", None)
+                    d.pop("perdedora", None)
+                    d["aplicado"] = False
+            _salvar_decisoes(decisoes)
     return {"restaurados": restaurados, "erros": erros}
 
 
@@ -1025,16 +1445,33 @@ def _ps(valor) -> str:
 
 
 def script_ajudante_atualizacao(instalador: Path, pid: int, exe_final: Path) -> str:
-    """Script que espera o programa fechar, instala e reabre.
+    """Script que espera o programa fechar, instala e REABRE.
 
     Roda fora do Fototeca.exe: é ele que garante que nenhum arquivo do
     programa esteja em uso quando o instalador copiar por cima (o erro
     "DeleteFile falhou; código 5" da Su em 17/12/2026).
+
+    Relato da Su em 18/12/2026: "CLICA EM ATUALIZAR, FECHA O APP E NAO
+    REABRE COMO DIZ O MODAL" — no PC dela o instalador nem rodou e os
+    arquivos do ajudante ficaram para trás. Correções: registro em
+    atualizar.log desde a primeira linha, espera o instalador terminar
+    de verdade (WaitForExit; o ExitCode do Start-Process -Wait pode
+    vir vazio e travava a reabertura), reabre SEMPRE que o exe existe
+    (mesmo se instalar falhar, ela não fica sem programa), com janela
+    normal (não herda o escondido do ajudante), confere se o processo
+    subiu, tenta de novo e, se não conseguir, avisa na tela em vez de
+    prometer o que não fez.
     """
+    log = instalador.parent / "atualizar.log"
     return f"""$ErrorActionPreference = 'SilentlyContinue'
 $pidPrograma = {int(pid)}
 $instalador = {_ps(instalador)}
 $exeFinal = {_ps(exe_final)}
+$log = {_ps(log)}
+function Registrar($msg) {{
+  try {{ "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $msg" | Out-File -FilePath $log -Append -Encoding utf8 }} catch {{}}
+}}
+Registrar "ajudante comecou; esperando o programa fechar (pid $pidPrograma)"
 # Espera o programa fechar de verdade (até 2 minutos)
 $limite = (Get-Date).AddSeconds(120)
 while ((Get-Process -Id $pidPrograma -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $limite)) {{
@@ -1043,13 +1480,63 @@ while ((Get-Process -Id $pidPrograma -ErrorAction SilentlyContinue) -and ((Get-D
 # Qualquer resíduo do programa antigo sai antes de instalar
 Stop-Process -Name 'Fototeca' -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 1
-$processo = Start-Process -FilePath $instalador -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/FORCECLOSEAPPLICATIONS' -Wait -PassThru
-if ($processo.ExitCode -eq 0 -and (Test-Path $exeFinal)) {{
-  Start-Process -FilePath $exeFinal
+Registrar "instalando $instalador"
+$processo = Start-Process -FilePath $instalador -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/FORCECLOSEAPPLICATIONS' -PassThru
+if ($processo) {{ $processo.WaitForExit() }}
+$codigo = if ($processo) {{ $processo.ExitCode }} else {{ 'sem processo' }}
+Registrar "instalador terminou (codigo $codigo); reabrindo $exeFinal"
+# Reabre sempre que o exe existe: janela NORMAL (não herda o
+# escondido), na pasta dele, conferindo se o processo subiu.
+$reabriu = $false
+for ($tentativa = 1; $tentativa -le 3 -and -not $reabriu; $tentativa++) {{
+  if (Test-Path $exeFinal) {{
+    Start-Process -FilePath $exeFinal -WorkingDirectory (Split-Path $exeFinal) -WindowStyle Normal
+    Start-Sleep -Seconds 4
+    if (Get-Process -Name 'Fototeca' -ErrorAction SilentlyContinue) {{ $reabriu = $true }}
+  }}
+  if (-not $reabriu) {{ Start-Sleep -Seconds 2 }}
+}}
+Registrar "reabriu: $reabriu"
+if (-not $reabriu) {{
+  try {{
+    Add-Type -AssemblyName PresentationFramework
+    [System.Windows.MessageBox]::Show('A Fototeca atualizou, mas nao consegui reabrir sozinha. Clica no atalho Fototeca da Area de Trabalho.', 'Fototeca') | Out-Null
+  }} catch {{}}
 }}
 Remove-Item -LiteralPath $instalador -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
 """
+
+
+def lancar_ajudante_atualizacao(ajudante: Path):
+    """Arma o ajudante fora do programa e confere que ele subiu.
+
+    Antes era DETACHED_PROCESS sem redirecionar entrada/saída: no PC
+    da Su o PowerShell simplesmente não rodava (instalador e script
+    ficaram parados na pasta, relato de 18/12/2026). Agora: sem
+    janela (CREATE_NO_WINDOW), entrada/saída fechadas, grupo novo e
+    conferência de que o processo continua vivo; se morrer na hora,
+    tenta pelo cmd start.
+    """
+    comando = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+               "-WindowStyle", "Hidden", "-File", str(ajudante)]
+    processo = subprocess.Popen(
+        comando,
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=(getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                       | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)),
+        close_fds=True)
+    time.sleep(0.7)
+    if processo.poll() is not None:
+        # Morreu na largada: tenta de novo pelo cmd, que desgruda do pai
+        subprocess.Popen(
+            ["cmd.exe", "/c", "start", "", "/min"] + comando,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            close_fds=True)
+    return processo
 
 
 def fechar_programa_para_atualizar():
@@ -1080,6 +1567,9 @@ def baixar_e_instalar_atualizacao() -> dict:
                 "baixar": info["baixar"], "versao_nova": info.get("versao_nova")}
     pasta = DADOS / "atualizacao"
     pasta.mkdir(parents=True, exist_ok=True)
+    # Sem resíduo: instalador/script de atualização anterior sai
+    for velho in pasta.glob("Fototeca-Instalador-*.exe"):
+        velho.unlink(missing_ok=True)
     instalador = pasta / f"Fototeca-Instalador-{info['versao_nova']}.exe"
     pedido = urllib.request.Request(info["baixar"], headers={"User-Agent": "Fototeca"})
     with urllib.request.urlopen(pedido, timeout=120) as resp, open(instalador, "wb") as f:
@@ -1100,12 +1590,7 @@ def baixar_e_instalar_atualizacao() -> dict:
     ajudante.write_text(
         script_ajudante_atualizacao(instalador, os.getpid(), exe_final),
         encoding="utf-8-sig")
-    subprocess.Popen(
-        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
-         "-WindowStyle", "Hidden", "-File", str(ajudante)],
-        creationflags=(getattr(subprocess, "DETACHED_PROCESS", 0)
-                       | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)),
-        close_fds=True)
+    lancar_ajudante_atualizacao(ajudante)
     threading.Thread(target=fechar_programa_para_atualizar, daemon=True).start()
     return {"ok": True, "versao_nova": info["versao_nova"],
             "mensagem": "Baixado! O programa vai fechar, atualizar e abrir de novo sozinho."}
@@ -1206,13 +1691,16 @@ class Handler(BaseHTTPRequestHandler):
             self._json(varrer(pasta))
         elif url.path == "/api/varrer/status":
             self._json(status_varredura())
+        elif url.path == "/api/duplicadas/reagrupar/status":
+            self._json(status_reagrupar())
         elif url.path == "/api/varrer/resultado":
             if VARREDURA["resultado"] is None:
                 VARREDURA["resultado"] = carregar_resultado_varredura()
             if VARREDURA["resultado"] is None:
                 self._json({"erro": VARREDURA["erro"] or "Varredura ainda não terminou."}, 409)
             else:
-                self._json(VARREDURA["resultado"])
+                # Só o que falta decidir: decisão guardada não volta
+                self._json(filtrar_resultado_decidido(VARREDURA["resultado"]))
         elif url.path == "/api/indice":
             arquivo = DADOS / "indice.json"
             if arquivo.is_file():
@@ -1353,16 +1841,22 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 return self._json({"erro": "json inválido"}, 400)
             self._json({"ok": True, "config": salvar_config(config)})
-        elif url.path == "/api/decisao":
+        elif url.path in ("/api/decisao", "/api/decisao/desfazer",
+                          "/api/duplicadas/reagrupar/iniciar"):
             tamanho = int(self.headers.get("Content-Length", 0))
             try:
-                decisao = json.loads(self.rfile.read(tamanho) or b"{}")
+                corpo = json.loads(self.rfile.read(tamanho) or b"{}")
             except Exception:
                 return self._json({"erro": "json inválido"}, 400)
-            # Só registra. Mover para quarentena é etapa posterior, com aprovação.
-            with open(DADOS / "decisoes.jsonl", "a", encoding="utf-8") as f:
-                f.write(json.dumps(decisao, ensure_ascii=False) + "\n")
-            self._json({"ok": True, "registrado": True, "moveu_arquivo": False})
+            # Decisão guardada de verdade: o par/grupo não volta à fila.
+            # Mover para quarentena continua etapa posterior, com aprovação.
+            if url.path == "/api/decisao":
+                resultado = registrar_decisao(corpo)
+            elif url.path == "/api/decisao/desfazer":
+                resultado = desfazer_decisao(corpo)
+            else:
+                resultado = iniciar_reagrupar()
+            self._json(resultado, 400 if resultado.get("erro") else 200)
         elif url.path == "/api/achar-por-foto":
             tamanho = int(self.headers.get("Content-Length", 0))
             conteudo = self.rfile.read(tamanho)

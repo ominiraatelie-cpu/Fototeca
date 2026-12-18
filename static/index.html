@@ -179,7 +179,7 @@
     </nav>
     <div class="rodape-menu">
       <button class="btn" id="btn-atualizar" style="width:100%;margin-bottom:10px">🔄 Atualizar</button>
-      <div id="atualizar-status">Versão 1.0.12<br>
+      <div id="atualizar-status">Versão 1.0.13<br>
       Varredura somente leitura: nada é movido nem apagado sem a sua decisão.</div>
     </div>
   </aside>
@@ -418,7 +418,8 @@
       </div>
       <div class="secao" data-secao="duplicadas-como-funciona" style="margin-top:16px"><button type="button" class="secao-cab" data-ocultar="duplicadas-como-funciona" aria-expanded="true" aria-controls="secao-corpo-duplicadas-como-funciona" title="Ocultar ou mostrar: Como funciona a decisão"><span class="seta" aria-hidden="true">▾</span><span class="secao-titulo">Como funciona a decisão</span><span class="secao-conta"></span><span class="secao-acao">Ocultar</span></button>
       <div class="secao-corpo" id="secao-corpo-duplicadas-como-funciona">
-      <div class="aviso" style="margin:0"><b>Clicou “Fica a A”, e a B?</b> Ela sai da fila e fica marcada como perdedora.
+      <div class="aviso" style="margin:0"><b>Clicou “Ficam as duas”?</b> Decisão guardada: esse grupo não aparece mais nas Duplicadas, nem fechando e abrindo, nem varrendo de novo.
+        <b>Clicou “Fica a A”, e a B?</b> Ela sai da fila e fica marcada como perdedora.
         Ao aplicar as decisões, a B é <b>movida para a sua pasta de duplicadas</b>, guardando o caminho de origem
         para desfazer e devolver ao lugar exato. Nada é apagado no clique: apagar de verdade e liberar o espaço
         só acontece na revisão final da quarentena, com a sua confirmação.</div>
@@ -1047,6 +1048,8 @@ $("#varrer-btn").onclick = async ()=>{
     }
     if(r.erro){ saida.innerHTML = `<div class="aviso"><b>Não consegui:</b> ${esc(r.erro)}</div>`; return; }
     gruposReais = r.parecidas; exatasReais = r.exatas;
+    paresDecididos = new Set((r.decisoes_pares||[]).map(par=>chavePar(par[0],par[1])));
+    decisoesPendentes = r.decisoes_pendentes || [];
     fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({pasta_fotos:pasta})}).catch(()=>{});
     const grupo = g => `<div class="grupo"><div class="cab"><span>${g.tipo==="exata"?"Duplicada exata":"Foto parecida"} · ${g.itens.length} arquivos</span>
@@ -1098,16 +1101,16 @@ function montarFila(){
   fila = gruposReais.filter(g=>g.itens.length>=2).map(g=>({
     titulo: g.itens.length>2 ? `Grupo com ${g.itens.length} parecidas` : "Fotos parecidas",
     libera: g.libera_bytes, real:true,
-    a: itemReal(g.itens[0]), b: itemReal(g.itens[1]),
-    comparacao: compararInstantes(g.itens[0], g.itens[1]),
-    itensBrutos: [g.itens[0], g.itens[1]],
-    qualidade: compararQualidade(g.itens[0], g.itens[1]),
-    caminhos: g.itens.map(i=>i.caminho)
+    itens: g.itens.map(itemReal),
+    itensBrutos: g.itens,
+    caminhos: g.itens.map(i=>i.caminho),
+    campea: 0, desafiante: 1
   }));
+  filaMontada = true;
 }
 function mandarProTinder(){
   montarFila();
-  reiniciarTinder(); ir("tinder");
+  reiniciarTinder(decisoesPendentes); ir("tinder");
   $("#tinder-sub").textContent = "Grupos reais da sua varredura. Nada é apagado no clique.";
 }
 function itemReal(i){
@@ -1181,8 +1184,27 @@ function compararQualidade(a, b){
     texto: `${ganhadora} tem a melhor qualidade (${motivo}) — sugerida pra ficar. A decisão é sua.`};
 }
 let fila = [], pos = 0, liberado = 0, duas = 0, historico = [], decisoes = 0, perdedoras = [];
-function reiniciarTinder(){ pos=0; liberado=0; duas=0; historico=[]; decisoes=0; perdedoras=[]; aplicarSecoes();
-desenharTinder(); }
+let paresDecididos = new Set(), decisoesPendentes = [], perdedorasAplicadas = new Set();
+let filaMontada = false, reagrupando = false;
+const chavePar = (a,b)=>[a,b].sort().join("\n");
+function reiniciarTinder(pendentes){
+  pos=0; liberado=0; duas=0; historico=[];
+  perdedoras=[...(pendentes||[])]; decisoes=perdedoras.length;
+  aplicarSecoes(); desenharTinder();
+}
+/* Grupo só continua na fila se ainda tem par sem decisão: par
+   decidido ("ficam as duas" ou fica uma) e perdedora já aplicada
+   nunca voltam (pedido da Su, 18/12/2026). */
+function prepararGrupo(g){
+  const fora = caminho => perdedoras.includes(caminho) || perdedorasAplicadas.has(caminho);
+  while(g.campea < g.itens.length && fora(g.caminhos[g.campea])) g.campea++;
+  if(g.desafiante <= g.campea) g.desafiante = g.campea + 1;
+  while(g.desafiante < g.itens.length &&
+        (fora(g.caminhos[g.desafiante]) ||
+         paresDecididos.has(chavePar(g.caminhos[g.campea], g.caminhos[g.desafiante]))))
+    g.desafiante++;
+  return g.campea < g.itens.length && g.desafiante < g.itens.length;
+}
 function candidata(p, letra, selos){
   const classe = s => s === "mais antiga" ? "selo-antiga" :
     s === "mais nova" ? "selo-nova" :
@@ -1194,86 +1216,101 @@ function candidata(p, letra, selos){
 }
 function desenharTinder(){
   const palco = $("#tinder-palco");
-  const restam = Math.max(0, fila.length-pos);
+  if(reagrupando) return; // palco mostra o progresso do reagrupamento
+  while(pos < fila.length && !prepararGrupo(fila[pos])) pos++;
+  // Contador e progresso: só o que falta decidir
+  const restam = fila.slice(pos).filter(g=>prepararGrupo(g)).length;
   $("#selo-tinder").textContent = restam;
   $("#selo-tinder").style.display = restam ? "" : "none";
-  $("#cartao-fila").textContent = fila.length ? restam+" grupos" : "—";
-  $("#tinder-progresso").textContent = !fila.length ? "" :
-    pos>=fila.length ? "Fila terminada" : `Grupo ${pos+1} de ${fila.length}`;
+  $("#cartao-fila").textContent = filaMontada ? restam+" grupos" : "—";
+  $("#tinder-progresso").textContent = !filaMontada ? "" :
+    restam ? `Faltam ${restam} grupo(s)` : "Fila terminada";
   $("#tinder-barra").style.width = (fila.length? Math.min(pos,fila.length)/fila.length*100 : 0)+"%";
-  $("#tinder-stats").textContent = fila.length
-    ? `Liberaria ${fmtMB(liberado)} · ficam as duas: ${duas} · decisões: ${decisoes}` : "";
+  $("#tinder-stats").textContent = filaMontada
+    ? `Liberaria ${fmtMB(liberado)} · ficam as duas: ${duas} · decisões pra aplicar: ${decisoes}` : "";
   $("#tinder-desfazer").style.opacity = historico.length?1:.45;
   const aplicar=$("#tinder-aplicar");
   aplicar.disabled = decisoes===0;
   aplicar.textContent = decisoes? `Aplicar ${decisoes} decisão(ões)` : "Aplicar decisões";
-  if(!fila.length){
+  if(!filaMontada){
     palco.innerHTML = `<div class="fim"><div class="grande">Nenhum grupo na fila</div>
       <p style="color:var(--muted)">Roda a varredura e manda as fotos parecidas para cá.</p><br>
       <button class="btn" onclick="ir('varredura')">Ir para a Varredura</button></div>`;
     return;
   }
-  if(pos>=fila.length){
+  if(!restam){
     palco.innerHTML = `<div class="fim"><div class="grande">🎉 Fila zerada!</div>
-      <p style="color:var(--muted)">Você decidiu tudo. Clica em “Aplicar decisões” e as perdedoras
-      vão para a quarentena, reversíveis, até a sua revisão final.</p></div>`;
+      <p style="color:var(--muted)">Você decidiu tudo que faltava. Decisão guardada não volta:
+      "ficam as duas" e perdedora aplicada nunca reaparecem aqui.
+      ${decisoes ? "Clica em “Aplicar decisões” e as perdedoras vão para a quarentena, reversíveis, até a sua revisão final." : ""}</p></div>`;
     return;
   }
   const g = fila[pos];
+  const a = g.itens[g.campea], b = g.itens[g.desafiante];
+  const brutoA = g.itensBrutos[g.campea], brutoB = g.itensBrutos[g.desafiante];
+  const comparacao = compararInstantes(brutoA, brutoB);
+  const qualidade = compararQualidade(brutoA, brutoB);
   const selosDe = letra => {
     const selos = [];
-    if(g.comparacao) selos.push(g.comparacao.antiga === letra ? "mais antiga" : "mais nova");
-    if(g.qualidade && g.qualidade.melhor === letra) selos.push("melhor qualidade");
-    if(g.qualidade && g.qualidade.sugerida === letra) selos.push("sugerida pra ficar");
+    if(comparacao) selos.push(comparacao.antiga === letra ? "mais antiga" : "mais nova");
+    if(qualidade && qualidade.melhor === letra) selos.push("melhor qualidade");
+    if(qualidade && qualidade.sugerida === letra) selos.push("sugerida pra ficar");
     return selos;
   };
   palco.innerHTML = `<h2>${esc(g.titulo)}</h2>
-    ${g.comparacao ? `<p class="sub" style="margin:0 0 6px">🕐 ${esc(g.comparacao.texto)}</p>` : ""}
-    ${g.qualidade ? `<p class="sub" style="margin:0 0 12px">⭐ ${esc(g.qualidade.texto)}</p>` : ""}
-    <div class="dupla">${candidata(g.a,"A",selosDe("A"))}${candidata(g.b,"B",selosDe("B"))}</div>
+    ${comparacao ? `<p class="sub" style="margin:0 0 6px">🕐 ${esc(comparacao.texto)}</p>` : ""}
+    ${qualidade ? `<p class="sub" style="margin:0 0 12px">⭐ ${esc(qualidade.texto)}</p>` : ""}
+    <div class="dupla">${candidata(a,"A",selosDe("A"))}${candidata(b,"B",selosDe("B"))}</div>
     <div class="acoes">
       <button class="fica" onclick="decidir('a')">← Fica a A</button>
       <button class="duas" onclick="decidir('duas')">Ficam as duas</button>
       <button class="fica" onclick="decidir('b')">Fica a B →</button>
     </div>`;
-  buscarNitidezDoPar(g);
+  buscarNitidezDoPar(g, g.campea, g.desafiante);
 }
-async function buscarNitidezDoPar(g){
-  if(!g.itensBrutos || g.nitidezBuscada) return;
-  g.nitidezBuscada = true;
+async function buscarNitidezDoPar(g, ia, ib){
+  const par = [g.itensBrutos[ia], g.itensBrutos[ib]];
+  if(par.every(it=>it.nitidez !== undefined)) return;
   try{
-    const respostas = await Promise.all(g.itensBrutos.map(it =>
+    const respostas = await Promise.all(par.map(it =>
       fetch("/api/qualidade?caminho=" + encodeURIComponent(it.caminho))
         .then(r => r.json()).catch(() => ({}))));
     let mudou = false;
     respostas.forEach((r, i) => {
-      if(r && r.nitidez != null && g.itensBrutos[i].nitidez !== r.nitidez){
-        g.itensBrutos[i].nitidez = r.nitidez; mudou = true;
+      if(r && r.nitidez != null && par[i].nitidez !== r.nitidez){
+        par[i].nitidez = r.nitidez; mudou = true;
       }
     });
-    if(mudou && fila[pos] === g){
-      g.qualidade = compararQualidade(g.itensBrutos[0], g.itensBrutos[1]);
+    if(mudou && fila[pos] === g && g.campea === ia && g.desafiante === ib)
       desenharTinder();
-    }
   }catch(e){}
 }
 async function decidir(escolha){
-  const g = fila[pos]; if(!g) return;
-  historico.push({pos, liberado, duas, perdedoras:[...perdedoras]});
-  if(escolha==="duas") duas++; else {
-    liberado += g.libera;
-    const perdedora = escolha==="a" ? g.b : g.a;
-    if(perdedora.caminho) perdedoras.push(perdedora.caminho);
+  const g = fila[pos]; if(!g || !prepararGrupo(g)) return;
+  const a = g.caminhos[g.campea], b = g.caminhos[g.desafiante];
+  historico.push({pos, campea:g.campea, desafiante:g.desafiante,
+    liberado, duas, decisoes, perdedoras:[...perdedoras], par:[a,b]});
+  paresDecididos.add(chavePar(a,b));
+  if(escolha==="duas"){
+    duas++; pos++; // grupo decidido: não aparece mais
+  } else if(escolha==="a"){
+    perdedoras.push(b); liberado += g.itensBrutos[g.desafiante].bytes;
+    decisoes++; g.desafiante++;
+  } else {
+    perdedoras.push(a); liberado += g.itensBrutos[g.campea].bytes;
+    decisoes++; g.campea = g.desafiante; g.desafiante++;
   }
-  decisoes++; pos++;
   desenharTinder();
-  fetch("/api/decisao",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({quando:new Date().toISOString(), escolha, titulo:g.titulo,
-      real:!!g.real, caminhos:g.caminhos||null, libera_bytes:g.libera})}).catch(()=>{});
+  try{
+    const r = await fetch("/api/decisao",{method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({quando:new Date().toISOString(), escolha, a, b,
+        grupo: escolha==="duas" ? g.caminhos : null})}).then(r=>r.json());
+    if(r.erro) alert("Não consegui guardar a decisão: " + r.erro);
+  }catch(e){ alert("Não consegui guardar a decisão. Confere se a Fototeca continua aberta."); }
 }
 $("#tinder-aplicar").onclick = async ()=>{
-  if(!decisoes) return;
-  if(!perdedoras.length){ decisoes=0; desenharTinder(); ir("quarentena"); return; }
+  if(!decisoes || !perdedoras.length) return;
   const btn=$("#tinder-aplicar"); btn.disabled=true; btn.textContent="Movendo…";
   try{
     const r=await fetch("/api/quarentena/aplicar",{method:"POST",headers:{"Content-Type":"application/json"},
@@ -1282,13 +1319,22 @@ $("#tinder-aplicar").onclick = async ()=>{
     $("#quarentena-info").innerHTML = `<b>${r.movidos.length} arquivo(s) movido(s)</b> para
       <b>${esc(r.pasta)}</b>. Nada foi apagado: dá para restaurar tudo ou apagar tudo de uma vez aqui.
       ${r.erros.length?`<br>Não consegui mover ${r.erros.length}: ${r.erros.map(e=>esc(e.caminho)+" ("+esc(e.erro)+")").join("; ")}`:""}`;
-    decisoes=0; perdedoras=[]; desenharTinder(); ir("quarentena");
+    (r.movidos||[]).forEach(e=>perdedorasAplicadas.add(e.origem));
+    decisoes=0; perdedoras=[]; decisoesPendentes=[];
+    desenharTinder(); ir("quarentena");
   } finally { desenharTinder(); }
 };
-$("#tinder-desfazer").onclick = ()=>{
+$("#tinder-desfazer").onclick = async ()=>{
   const h = historico.pop(); if(!h) return;
-  pos=h.pos; liberado=h.liberado; duas=h.duas; perdedoras=h.perdedoras||[];
-  decisoes=Math.max(0,decisoes-1); desenharTinder();
+  pos=h.pos; liberado=h.liberado; duas=h.duas; decisoes=h.decisoes;
+  perdedoras=h.perdedoras||[];
+  const g = fila[pos];
+  if(g){ g.campea=h.campea; g.desafiante=h.desafiante; }
+  if(h.par) paresDecididos.delete(chavePar(h.par[0], h.par[1]));
+  desenharTinder();
+  if(h.par) fetch("/api/decisao/desfazer",{method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({a:h.par[0], b:h.par[1]})}).catch(()=>{});
 };
 document.addEventListener("keydown", e=>{
   if(!$("#tela-tinder").classList.contains("ativa") || pos>=fila.length) return;
@@ -1296,6 +1342,7 @@ document.addEventListener("keydown", e=>{
   if(e.key==="ArrowRight") decidir("b");
   if(e.key==="ArrowUp") decidir("duas");
 });
+
 
 /* ---------- quarentena ---------- */
 async function carregarQuarentena(){
@@ -1390,15 +1437,62 @@ $("#assist-comecar").onclick=async()=>{
   $("#varrer-btn").click();
 };
 /* Restaura a última varredura salva: fechar/abrir/atualizar não apaga
-   os grupos parecidos nem obriga varrer de novo. */
+   os grupos parecidos nem obriga varrer de novo. Decisão guardada
+   também volta: par decidido não reaparece e perdedora pendente
+   continua esperando o "Aplicar decisões". */
 async function restaurarVarredura(){
   try{
     const r = await fetch("/api/varrer/resultado").then(r=>r.ok?r.json():null);
     if(r && !r.erro){
       gruposReais = r.parecidas || []; exatasReais = r.exatas || [];
-      montarFila(); reiniciarTinder();
+      paresDecididos = new Set((r.decisoes_pares||[]).map(par=>chavePar(par[0],par[1])));
+      decisoesPendentes = r.decisoes_pendentes || [];
+      montarFila(); reiniciarTinder(decisoesPendentes);
+      if(r.reagrupar_necessario) reagruparDuplicadas();
     }
   }catch(e){}
+}
+/* Resultado antigo encadeava milhares de fotos num grupo só
+   ("Grupo com 20361 parecidas"). Reagrupa lendo só as fotos dos
+   grupos, com barrinha, sem varrer a fototeca inteira. */
+async function reagruparDuplicadas(){
+  if(reagrupando) return;
+  reagrupando = true;
+  const palco = $("#tinder-palco");
+  palco.innerHTML = `<div class="grupo"><div class="cab">
+    <span id="reagrupar-etapa">Reagrupando as parecidas sem encadear…</span>
+    <span id="reagrupar-conta" style="color:var(--muted)"></span></div>
+    <div class="barra azul" style="margin:10px 0 4px"><div id="reagrupar-barra" style="width:2%"></div></div>
+    <div style="color:var(--muted)">O agrupamento antigo juntava milhares de fotos diferentes num grupo só.
+    Estou separando em grupos de fotos realmente parecidas — suas decisões guardadas continuam valendo.
+    Nada é movido nem apagado.</div></div>`;
+  $("#selo-tinder").style.display = "none";
+  try{
+    const inicio = await fetch("/api/duplicadas/reagrupar/iniciar",
+      {method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})
+      .then(r=>r.json());
+    if(inicio.erro && !/Já está/.test(inicio.erro)) throw new Error(inicio.erro);
+    while(true){
+      await new Promise(res=>setTimeout(res,800));
+      const st = await fetch("/api/duplicadas/reagrupar/status").then(r=>r.json());
+      const conta=$("#reagrupar-conta"), barra=$("#reagrupar-barra");
+      if(conta) conta.textContent = st.total
+        ? `${st.feitos.toLocaleString("pt-BR")} de ${st.total.toLocaleString("pt-BR")} fotos · ${st.segundos}s`
+        : `${st.segundos}s`;
+      if(barra && st.total)
+        barra.style.width = Math.max(2, Math.round(st.feitos/st.total*100)) + "%";
+      if(st.erro) throw new Error(st.erro);
+      if(!st.rodando) break;
+    }
+  }catch(e){
+    palco.innerHTML = `<div class="aviso"><b>Não consegui reagrupar agora:</b> ${esc(e.message||e)}
+      Suas fotos e decisões estão seguras; tenta fechar e abrir a Fototeca.</div>`;
+    reagrupando = false;
+    return;
+  }
+  reagrupando = false;
+  restaurarVarredura();
+  carregarInicio();
 }
 desenharTinder();
 restaurarVarredura();

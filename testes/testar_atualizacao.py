@@ -1,11 +1,14 @@
-"""Atualizar com o programa aberto (erro da Su em 17/12/2026).
+"""Atualizar com o programa aberto (erros da Su em 17 e 18/12/2026).
 
-O instalador travou com "DeleteFile falhou; código 5" porque a
-Fototeca continuava aberta. Este teste prova o fluxo novo de ponta a
-ponta com o programa "aberto" (servidor respondendo): o botão baixa,
-arma o ajudante que espera o processo fechar, e só então o programa
-fecha; o ajudante instala em silêncio e reabre. Também confere que o
-instalador Inno força o fechamento antes de copiar.
+17/12: o instalador travou com "DeleteFile falhou; código 5" porque
+a Fototeca continuava aberta. 18/12: "CLICA EM ATUALIZAR, FECHA O
+APP E NAO REABRE COMO DIZ O MODAL" — no PC dela o ajudante nem
+rodou (instalador e script ficaram na pasta) e a reabertura estava
+atrás de um ExitCode que pode vir vazio. Este teste prova o fluxo
+de ponta a ponta com o programa "aberto" (servidor respondendo):
+baixa, arma o ajudante conferindo que ele subiu, só então fecha; o
+ajudante espera instalar terminar, reabre com janela normal,
+confere o processo e avisa se não conseguir.
 """
 import io
 import json
@@ -26,12 +29,24 @@ script = app.script_ajudante_atualizacao(
     Path(r"C:\Users\su\AppData\Local\Programs\Fototeca\Fototeca.exe"))
 for trecho in ["$pidPrograma = 4242", "Get-Process -Id $pidPrograma",
                "Stop-Process -Name 'Fototeca' -Force",
-               "'/VERYSILENT'", "'/FORCECLOSEAPPLICATIONS'", "-Wait",
+               "'/VERYSILENT'", "'/FORCECLOSEAPPLICATIONS'",
+               "$processo.WaitForExit()",
                "Start-Process -FilePath $exeFinal",
+               "-WindowStyle Normal", "-WorkingDirectory",
+               "Get-Process -Name 'Fototeca'",
+               "atualizar.log", "MessageBox",
                "Remove-Item -LiteralPath $instalador"]:
     assert trecho in script, f"ajudante sem: {trecho}"
-# A instalação só pode vir DEPOIS da espera pelo fechamento
+# A instalação só pode vir DEPOIS da espera pelo fechamento, e a
+# reabertura DEPOIS de o instalador terminar de verdade
 assert script.index("Get-Process -Id") < script.index("Start-Process -FilePath $instalador")
+assert script.index("WaitForExit") < script.index("Start-Process -FilePath $exeFinal")
+# Reabertura não pode depender só do ExitCode (pode vir vazio)
+assert "ExitCode -eq 0" not in script
+# Lançador: sem janela, entrada/saída fechadas, confere que subiu
+codigo = (RAIZ / "app.py").read_text(encoding="utf-8")
+assert "CREATE_NO_WINDOW" in codigo and "getattr(subprocess, \"DETACHED_PROCESS\"" not in codigo
+assert "processo.poll()" in codigo and "cmd.exe" in codigo
 
 # 2) Verificação escolhe o INSTALADOR, não o Fototeca.exe solto da Release
 resposta = json.dumps({
@@ -78,7 +93,13 @@ with tempfile.TemporaryDirectory() as tmp:
         "baixar": "https://exemplo/Fototeca-Instalador-9.9.9.exe",
         "baixar_bytes": len(instalador_falso)}
     app.fechar_programa_para_atualizar = lambda: eventos.append("fechou")
-    app.subprocess.Popen = lambda *a, **k: eventos.append(("ajudante", a[0]))
+    class ProcessoFalso:
+        def poll(self):
+            return None  # ajudante vivo, como tem que ser
+    def popen_falso(*a, **k):
+        eventos.append(("ajudante", a[0], k))
+        return ProcessoFalso()
+    app.subprocess.Popen = popen_falso
     sys.platform = "win32"
     urllib.request.urlopen = lambda pedido, timeout=None: Resp(instalador_falso)
     servidor = ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
@@ -102,6 +123,9 @@ with tempfile.TemporaryDirectory() as tmp:
             threading.Event().wait(0.1)
         assert eventos[0][0] == "ajudante", eventos
         assert "powershell.exe" in eventos[0][1][0], eventos
+        # Entrada/saída fechadas: herdar as do programa matava o ajudante
+        assert eventos[0][2]["stdin"] is app.subprocess.DEVNULL, eventos
+        assert eventos[0][2]["stdout"] is app.subprocess.DEVNULL, eventos
         assert eventos[1] == "fechou", eventos
         ajudante = Path(tmp) / "atualizacao" / "atualizar.ps1"
         assert ajudante.is_file(), "ajudante não foi gravado"

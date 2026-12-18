@@ -1,4 +1,4 @@
-# Fototeca — v1.0.12
+# Fototeca — v1.0.13
 
 Programa de PC (Windows) que organiza a fototeca da família **sem mandar
 nenhuma foto para a internet**: tudo roda local, em `127.0.0.1`, no PC de
@@ -28,7 +28,15 @@ reversível).
   data certa separada); **Achar por foto** a partir de uma foto de
   referência; busca no topo por nome, pasta ou pessoa nomeada.
 - **Duplicadas**: parecidas lado a lado (Fica a A / Ficam as duas /
-  Fica a B, desfazer, setas do teclado); exatas em lote. Cada foto
+  Fica a B, desfazer, setas do teclado); exatas em lote. **Decisão
+  guardada não volta**: "ficam as duas", par decidido e perdedora já
+  aplicada nunca reaparecem na fila — nem fechando/abrir, nem
+  atualizando, nem varrendo de novo; contador do menu e progresso só
+  mostram o que falta decidir. O agrupamento de parecidas é por
+  líder com critério combinado (média 8x8 + 16x16 + gradiente
+  16x16), sem encadear milhares de fotos de fundo parecido num grupo
+  só; resultado antigo é reagrupado ao abrir, com barrinha, lendo só
+  as fotos dos grupos. Cada foto
   mostra data e hora completas com a fonte rotulada (EXIF, nome do
   arquivo ou arquivo), selos **mais antiga/mais nova** com a diferença
   escrita e **melhor qualidade / sugerida pra ficar** (resolução, peso
@@ -47,8 +55,12 @@ reversível).
   quando oculto, e o estado é lembrado ao fechar/abrir. Biblioteca e
   Linha do tempo ocultam/mostram todos os meses/anos de uma vez.
 - **Botão Atualizar**: consulta as Releases do GitHub
-  (`ominiraatelie-cpu/fototeca`) e oferece o instalador novo para instalar
-  por cima, sem perder índice, nomes nem decisões.
+  (`ominiraatelie-cpu/fototeca`), baixa o instalador novo, fecha o
+  programa, instala por cima e **reabre sozinho** (ajudante fora do
+  programa espera instalar terminar, relança com janela normal,
+  confere se subiu e registra em `dados/atualizacao/atualizar.log`;
+  se não conseguir reabrir, avisa na tela), sem perder índice, nomes
+  nem decisões.
 
 Fora desta versão, de propósito: busca por conteúdo ("praia", "bolo") —
 exigiria um modelo de imagem/texto pesado; a busca atual cobre nome,
@@ -57,7 +69,7 @@ quadro do meio; miniatura de vídeo é um ícone 🎬.
 
 ## Como rodar
 
-- **Usuária final:** instalador `Fototeca-Instalador-1.0.12.exe`
+- **Usuária final:** instalador `Fototeca-Instalador-1.0.13.exe`
   (próximo, próximo, concluir) — sem Python, sem conta. Primeira abertura
   pergunta a pasta das fotos e a das duplicadas e já começa a varredura.
   Dados de cada pessoa em `%LOCALAPPDATA%\Fototeca`.
@@ -81,6 +93,8 @@ python testes/testar.py             # varredura, exatas, parecidas, idade
 python testes/testar_quarentena.py  # mover, restaurar, apagar, OMINIRA fora
 python testes/testar_rostos.py      # detectar, agrupar, juntar, pet, achar
 python testes/testar_icone.py       # ícone aprovado, atalho sem disquete
+python testes/testar_decisoes_duplicadas.py  # decisão guardada não volta
+python testes/testar_atualizacao.py # atualizar fecha, instala e reabre
 ```
 
 Os testes usam só imagens sintéticas/fictícias — nunca fotos reais.
